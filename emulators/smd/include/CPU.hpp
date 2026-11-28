@@ -79,6 +79,7 @@ struct M68K {
     unsigned short opcode{};
     OperandSize opsz = BYTE;
     size_t exec_cycles = 0;
+    unsigned opcode_pc = 0;
 
     bool exception = false;
     bool was_exception = false; // for tests
@@ -392,6 +393,8 @@ struct M68K {
         AddressMode ea_mode_src{};
         unsigned char ea_reg_dst{};
         AddressMode ea_mode_dst{};
+        bool sreg_only = false;
+
         bool unknown = false;
 
         bool ready_src = false;
@@ -414,6 +417,7 @@ struct M68K {
         #define FILL_PREFETCH(c) if constexpr (c) fill_prefetch_req_back(); else fill_prefetch_req_front();
         // todo: finish (TRAP, ILLEGAL)
         switch (di.i) {
+            case CMPM:
             case SWAP:
             case EXT:
             case TAS:
@@ -501,16 +505,19 @@ struct M68K {
 
     inline void read_displacement() {
         // TODO: check
+        iops_q.push_back({.iop = InstNextPrefetch});
         di.d_l = read_prefetch_q();
         if (di.opsz == BYTE){
             di.d_l &= 0xff;
         } else if (di.opsz == LONG){
             di.d_l <<= 16;
             di.d_l |= read_prefetch_q();
+            iops_q.push_back({.iop = InstNextPrefetch});
         }
     }
 
     inline void try_data_and_address_regs_update(const DecodedInfo& di){
+        if (di.sreg_only) return;
         if (di.dst_type == OT_DREG) {
             dregs[di.r_dst] &= ~di.mask;
             dregs[di.r_dst] |= dst_value;

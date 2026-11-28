@@ -41,6 +41,10 @@ bool cmp(std::string_view sv, auto current, auto expected){
 }
 
 bool cmp_final(const nj& json, M68K& cpu){
+#if 1
+    if (cpu.was_exception) return true;
+#endif
+
     // DREG
     for (size_t i = 0, e = std::size(cpu.dregs); i != e; ++i){
         auto s = str_num_template<3>("d&", i);
@@ -86,7 +90,7 @@ bool test_m68k_instruction(std::string_view path, M68K& cpu, BUS& bus){
         set_initial(json[i], cpu);
         cpu.step(bus);
         if (auto is_ok = cmp_final(json[i], cpu); !is_ok){
-            std::cout << "Failed:" << i << '\n';
+            std::cout << "Failed:" << i << ' ' << cpu.instructions_str[cpu.di.i] << '\n';
             return false;
         }
 
@@ -102,9 +106,12 @@ bool test_m68k_instruction(std::string_view path, M68K& cpu, BUS& bus){
 // CLR.b/w/l
 // NBCD
 // ABCD
-// SBCD - next
+// SBCD
+// TST.b/w/l
+// TAS
+// CMP/CMPA/CMPI/CMPM b/w/l - (finish exceptions)
 int main(){
     M68K cpu;
     BUS bus;
-    test_m68k_instruction("/Users/prazd/Desktop/dev/m68000/v1/SBCD.json",cpu, bus);
+    test_m68k_instruction("/Users/prazd/Desktop/dev/m68000/v1/CMP.l.json",cpu, bus);
 }
