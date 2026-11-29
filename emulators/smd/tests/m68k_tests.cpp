@@ -109,9 +109,17 @@ bool test_m68k_instruction(std::string_view path, M68K& cpu, BUS& bus){
 // SBCD
 // TST.b/w/l
 // TAS
-// CMP/CMPA/CMPI/CMPM b/w/l - (finish exceptions)
+
+// (exceptions)
+// CMP/CMPA/CMPI/CMPM b/w/l
+// ROL.b/w/l
+// ROR.b/w/l
+// ASL.b/w/l
+// ASR.b/w/l
+// ROXL.b/w/l
+// ROXR.b/w/l
 int main(){
     M68K cpu;
     BUS bus;
-    test_m68k_instruction("/Users/prazd/Desktop/dev/m68000/v1/CMP.l.json",cpu, bus);
+    test_m68k_instruction("/Users/prazd/Desktop/dev/m68000/v1/ROXl.l.json",cpu, bus);
 }

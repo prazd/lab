@@ -252,11 +252,12 @@ inline unsigned to_bcd(unsigned val){
 template <std::integral T>
 T rotl(T val, size_t count, size_t bits = sizeof(T) * CHAR_BIT){
     while(count){
-        bool b = (val >> (bits-1)) & 1;
+        bool b = (val >> (bits-1)) & (T)1;
         val <<= 1;
-        val &= ((1 << bits) - 1);
-        val &= (~1 & ((1 << bits) - 1));
+        val &= (((T)1 << bits) - 1);
+        val &= ~((T)1);
         val |= b;
+        --count;
     }
     return val;
 }
@@ -264,9 +265,10 @@ T rotl(T val, size_t count, size_t bits = sizeof(T) * CHAR_BIT){
 template <std::integral T>
 T rotr(T val, size_t count, size_t bits = sizeof(T) * CHAR_BIT){
     while(count){
-        bool b = val & 1;
+        T b = val & 1;
         val >>= 1;
         val |= (b << (bits-1));
+        --count;
     }
     return val;
 }

@@ -571,7 +571,7 @@ void M68K::tick(BUS& bus){
              }
         } else if (di.src_type == OT_IMM) {
             if (di.read_displacement) read_displacement();
-            if (di.read_displacement_by_value) read_displacement_by_value();
+            else if (di.read_displacement_by_value) read_displacement_by_value();
 //            if (di.read_prefetch) di.prefetched = read_prefetch_q(); // TODO: check
         }
 //        else if (di.read_predec_args)  fill_predec_args();
@@ -945,9 +945,9 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
         case ASR: {
             // TODO: check
             if (di.dst_type == OT_EA){
-                unsigned long res = operand_a_l & di.mask;
+                unsigned long res = operand_b_l & di.mask;
                 bool last_v = 0;
-                bool is_signed = operand_a_l & di.sign_bit;
+                bool is_signed = operand_b_l & di.sign_bit;
                 last_v = res & 1;
                 res >>= 1;
                 res |= (is_signed << ((CHAR_BIT * di.opsz)-1));
@@ -955,6 +955,7 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
                 set_sreg(Carry,   last_v);
                 set_sreg(Negative, res & di.sign_bit);
                 set_sreg(Zero,      (res & di.mask) == 0);
+                set_sreg(Overflow, 0);
                 dst_value = res & di.mask;
                 break;
             }
@@ -972,6 +973,7 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
             set_sreg(Carry,   shift ? last_v : 0);
             set_sreg(Negative, res & di.sign_bit);
             set_sreg(Zero,      (res & di.mask) == 0);
+            set_sreg(Overflow, 0);
             dst_value = res & di.mask;
             break;
         }
@@ -979,17 +981,13 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
         case ASL:{
             // TODO: check
             if (di.dst_type == OT_EA){
-                unsigned long res = operand_a_l & di.mask;
-                bool is_signed = operand_a_l & di.sign_bit;
-                bool last_v{};
-                bool v = false;
-                last_v = res & di.sign_bit;
+                unsigned long res = operand_b_l & di.mask;
+                unsigned last_v = res & di.sign_bit;
                 res <<= 1;
-                if (((bool)(res & di.sign_bit)) != is_signed) v = true;
                 set_sreg(Extend,   last_v);
                 set_sreg(Carry,   last_v);
                 set_sreg(Negative, res & di.sign_bit);
-                set_sreg(Overflow, v);
+                set_sreg(Overflow, ((res & di.sign_bit)) != last_v);
                 set_sreg(Zero,      (res & di.mask) == 0);
                 dst_value = res & di.mask;
                 break;
@@ -1552,8 +1550,8 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
 
         case ROL: {
             unsigned res{};
-            unsigned char shift = (di.read_ea ? 1 : di.opmode ? dregs[di.r_src] % 64 : (!di.r_src ? 8 : di.r_src));
-            unsigned arg = di.read_ea ? operand_a_l & di.mask : dregs[di.r_dst];
+            unsigned char shift = (di.dst_type == OT_EA ? 1 : di.opmode ? dregs[di.r_src] % 64 : (!di.r_src ? 8 : di.r_src));
+            unsigned arg = di.dst_type == OT_EA ? operand_b_l & di.mask : dregs[di.r_dst];
             if (di.opsz == BYTE){
                 res = std::rotl((unsigned char)arg, shift);
             } else if (di.opsz == WORD) {
@@ -1561,7 +1559,7 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
             } else {
                 res = std::rotl((unsigned)arg, shift);
             }
-            set_sreg(Carry,  res & 1);
+            set_sreg(Carry,  shift && (res & 1));
             set_sreg(Overflow,  0);
             set_sreg(Negative, res & di.sign_bit);
             set_sreg(Zero,      (res & di.mask) == 0);
@@ -1571,8 +1569,8 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
 
         case ROR: {
             unsigned res{};
-            unsigned char shift = (di.read_ea ? 1 : di.opmode ? dregs[di.r_src] % 64 : (!di.r_src ? 8 : di.r_src));
-            unsigned arg = di.read_ea ? operand_a_l & di.mask : dregs[di.r_dst];
+            unsigned char shift = (di.dst_type == OT_EA ? 1 : di.opmode ? dregs[di.r_src] % 64 : (!di.r_src ? 8 : di.r_src));
+            unsigned arg = di.dst_type == OT_EA ? operand_b_l & di.mask : dregs[di.r_dst];
             if (di.opsz == BYTE){
                 res = std::rotr((unsigned char)arg, shift);
             } else if (di.opsz == WORD) {
@@ -1580,7 +1578,7 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
             } else {
                 res = std::rotr((unsigned)arg, shift);
             }
-            set_sreg(Carry,  res & di.sign_bit);
+            set_sreg(Carry,  shift && (res & di.sign_bit));
             set_sreg(Overflow,  0);
             set_sreg(Negative, res & di.sign_bit);
             set_sreg(Zero,      (res & di.mask) == 0);
@@ -1588,23 +1586,22 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
             break;
         }
 
-        // TODO: check
         case ROXL: {
             unsigned char shift{};
             unsigned long arg{};
             if (di.dst_type == OT_EA){
                 shift = 1;
-                arg = operand_a_l & di.mask;
+                arg = operand_b_l & di.mask;
             } else {
                 shift = di.opmode ? dregs[di.r_src] % 64 : (!di.r_src ? 8 : di.r_src);
-                arg = dregs[di.r_dst];
+                arg = dregs[di.r_dst] & di.mask;
             }
-
             unsigned sz = (di.opsz * CHAR_BIT);
-            arg |= (((unsigned long)get_sreg(Extend)) << (di.opsz * CHAR_BIT));
+            arg |= (((unsigned long)get_sreg(Extend)) << sz);
             unsigned long res = rotl(arg, shift,  sz + 1);
-            set_sreg(Extend, shift ? (res & 0x1) : get_sreg(Extend));
-            set_sreg(Carry, shift ? (res & 0x1) : get_sreg(Extend));
+
+            set_sreg(Extend, shift ? ((res >> sz) & 1) : get_sreg(Extend));
+            set_sreg(Carry, shift ? ((res >> sz) & 1) :  get_sreg(Extend));
             set_sreg(Overflow,  0);
             set_sreg(Negative, res & di.sign_bit);
             set_sreg(Zero,      (res & di.mask) == 0);
@@ -1612,24 +1609,23 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
             break;
         }
 
-        // TODO: check
         case ROXR: {
             unsigned char shift{};
             unsigned long arg{};
-            if (di.src_type == OT_EA){
+            if (di.dst_type == OT_EA){
                 shift = 1;
-                arg = operand_a_l & di.mask;
+                arg = operand_b_l & di.mask;
             } else {
                 shift = di.opmode ? dregs[di.r_src] % 64 : (!di.r_src ? 8 : di.r_src);
-                arg = dregs[di.r_dst];
+                arg = dregs[di.r_dst] & di.mask;
             }
 
             unsigned sz = (di.opsz * CHAR_BIT);
             arg |= (((unsigned long)get_sreg(Extend)) << (di.opsz * CHAR_BIT));
             unsigned long res = rotr(arg, shift,  sz + 1);
 
-            set_sreg(Extend, shift ? (res & (di.sign_bit << 1)) : get_sreg(Extend));
-            set_sreg(Carry,  shift ? (res & (di.sign_bit << 1)) : get_sreg(Extend));
+            set_sreg(Extend, shift ? ((res >> sz) & 1) : get_sreg(Extend));
+            set_sreg(Carry,  shift ? ((res >> sz) & 1) : get_sreg(Extend));
             set_sreg(Overflow,  0);
             set_sreg(Negative, res & di.sign_bit);
             set_sreg(Zero,      (res & di.mask) == 0);
@@ -2072,8 +2068,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .dst_type = OT_CCR,
         };
     }
-    if ((val >> 12) == 0xe && !(val & 0x18)){
-        unsigned char sz = (val >> 6) & 0x3;
+    if (unsigned char sz = (val >> 6) & 0x3; sz != 0x3 && (val >> 12) == 0xe && !(val & 0x18)){
         unsigned char count_reg = (val >> 9) & 0x7;
         unsigned char i_r = (val >> 5) & 1;
         unsigned char reg = (val & 0x7);
@@ -2991,15 +2986,13 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
         };
     }
 
-    if ((val >> 12) == 0xe && ((val >> 3) & 0x3) == 0x3) {
+    if (unsigned char sz = (val >> 6) & 0x3; sz != 0x3 &&  (val >> 12) == 0xe && ((val >> 3) & 0x3) == 0x3) {
         unsigned char count_reg = (val >> 9) & 0x7;
-        unsigned char sz = (val >> 6) & 0x3;
-        unsigned char i_r = (val >> 5) & 0x1;
-        unsigned char d_r = (val >> 8) & 0x1;
+        unsigned char i_r = val & 0x20;
         return {
             .i = (val & 0x100) ?  ROL : ROR,
             .r_src = count_reg,
-            .r_dst = d_r,
+            .r_dst = (unsigned char)(val & 0x7),
             .opmode = i_r,
             .opsz = (OperandSize)(1 << sz),
             .i_sz = 2,
@@ -3023,10 +3016,9 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
     }
 
     // TODO: check
-    if ((val >> 12) == 0xe && ((val >> 3) & 0x3) == 0x2) {
+    if (unsigned char sz = (val >> 6) & 0x3; sz != 0x3 && (val >> 12) == 0xe && ((val >> 3) & 0x3) == 0x2) {
         unsigned char count_reg = (val >> 9) & 0x7;
         unsigned char reg = val & 0x7;
-        unsigned char sz = (val >> 6) & 0x3;
         unsigned char i_r = (val >> 5) & 0x1;
         return {
             .i = (val & 0x100) ? ROXL : ROXR,

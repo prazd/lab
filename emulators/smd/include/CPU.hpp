@@ -356,7 +356,7 @@ struct M68K {
         Instruction i{};
     };
 
-    SimpleDequeT<IntOperationReq, 20> iops_q;
+    SimpleDequeT<IntOperationReq, 200> iops_q;
 
     inline void iop_push_nops(size_t n){
         for (size_t i = 0; i < n; ++i)
