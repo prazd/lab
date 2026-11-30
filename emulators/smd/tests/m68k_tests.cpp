@@ -1,7 +1,13 @@
 #include <nlohmann/json.hpp>
 #include "CPU.hpp"
 #include "BUS.hpp"
+#include <atomic>
 #include <fstream>
+#include <thread>
+#include <vector>
+#include <sstream>
+
+#define SINGLE_TEST 0
 
 using nj = nlohmann::json;
 
@@ -34,7 +40,9 @@ void set_initial(const nj& json, M68K& cpu){
 
 bool cmp(std::string_view sv, auto current, auto expected){
     if (current != expected){
+#if SINGLE_TEST
         std::cout << sv  << " current:" << current << " expected:" << expected << '\n';
+#endif
         return false;
     }
     return true;
@@ -81,45 +89,107 @@ bool cmp_final(const nj& json, M68K& cpu){
     return true;
 }
 
-bool test_m68k_instruction(std::string_view path, M68K& cpu, BUS& bus){
+std::pair<bool, std::string> test_m68k_instruction(std::string_view path, M68K& cpu, BUS& bus){
     std::ifstream f(path);
-    if (!f.is_open()) {std::cout << "read file error"; return false;}
+    if (!f.is_open()) {return {false, "read file error"};}
     std::string raw_json_s;
     nj json = nj::parse(f);
+    std::stringstream ss;
     for (size_t i = 0, e = json.size(); i != e; ++i){
         set_initial(json[i], cpu);
         cpu.step(bus);
         if (auto is_ok = cmp_final(json[i], cpu); !is_ok){
-            std::cout << "Failed:" << i << ' ' << cpu.instructions_str[cpu.di.i] << '\n';
-            return false;
+            ss << "Failed:" << i << ' ' << cpu.instructions_str[cpu.di.i];
+            return {false, ss.str()};
         }
-
     }
-    return true;
+    return {true, "OK"};
 }
 
-// Address error pc ignore
-// NOP
-// NOT.b/w/l
-// NEG.b/w/l
-// NEGX.b/w/l
-// CLR.b/w/l
-// NBCD
-// ABCD
-// SBCD
-// TST.b/w/l
-// TAS
+struct alignas(64) Task {
+    std::string info;
+    std::string_view path;
+    bool accept;
+    bool result;
+};
 
-// (exceptions)
-// CMP/CMPA/CMPI/CMPM b/w/l
-// ROL.b/w/l
-// ROR.b/w/l
-// ASL.b/w/l
-// ASR.b/w/l
-// ROXL.b/w/l
-// ROXR.b/w/l
-int main(){
+struct Tests {
+    std::mutex mt;
+    std::vector<Task> tasks;
+    void add(std::string_view sv){
+        tasks.push_back({.path = sv});
+    }
+    ssize_t get_free_task_i(){
+        std::lock_guard lg(mt);
+        for (size_t i = 0, e = tasks.size(); i!=e; ++i){
+            if (!tasks[i].accept){
+                tasks[i].accept = true;
+                return (ssize_t)i;
+            }
+        }
+        return -1;
+    }
+};
+
+void test_worker(Tests& t){
     M68K cpu;
     BUS bus;
-    test_m68k_instruction("/Users/prazd/Desktop/dev/m68000/v1/ROXl.l.json",cpu, bus);
+    auto task_i = t.get_free_task_i();
+    while(task_i != -1){
+        auto [ok, str] = test_m68k_instruction(t.tasks[task_i].path,cpu, bus);
+        t.tasks[task_i].result = ok;
+        t.tasks[task_i].info = std::move(str);
+        task_i = t.get_free_task_i();
+    }
+}
+
+#define TD "/Users/prazd/Desktop/dev/m68000/v1/"
+std::string_view t_str[] = {
+    TD"NOP.json",
+    TD"NOT.b.json", TD"NOT.w.json",TD"NOT.l.json",
+    TD"NEG.b.json", TD"NEG.w.json", TD"NEG.l.json",
+    TD"CLR.b.json", TD"CLR.w.json", TD"CLR.l.json",
+    TD"NBCD.json",
+    TD"ABCD.json",
+    TD"SBCD.json",
+    TD"TST.b.json", TD"TST.w.json", TD"TST.l.json",
+    TD"TAS.json",
+    TD"CMP.b.json", TD"CMP.w.json", TD"CMP.l.json", //
+    TD"ROL.b.json", TD"ROL.w.json", TD"ROL.l.json",
+    TD"ROR.b.json", TD"ROR.w.json", TD"ROR.l.json",
+    TD"ASL.b.json", TD"ASL.w.json", TD"ASL.l.json",
+    TD"ASR.b.json", TD"ASR.w.json", TD"ASR.l.json",
+    TD"ROXL.b.json", TD"ROXL.w.json", TD"ROXL.l.json",
+    TD"ROXR.b.json", TD"ROXR.w.json", TD"ROXR.l.json",
+    TD"OR.b.json", TD"OR.w.json", TD"OR.l.json",
+    TD"ANDItoCCR.json", TD"EORItoCCR.json"
+};
+
+#define GREEN_TC "\033[32m"
+#define RED_TC "\033[31m"
+#define WHITE_TC  "\033[39m"
+
+int main(){
+#if !SINGLE_TEST
+    Tests tests;
+    for (size_t i = 0, e = std::size(t_str); i != e;++i)
+        tests.add( t_str[i]);
+    std::vector<std::thread> pool;
+    for (size_t i = 0; i != 8; ++i)
+        pool.emplace_back(test_worker, std::ref(tests));
+
+    for (auto& t: pool)
+        t.join();
+
+    for (size_t i = 0, e = tests.tasks.size(); i != e; ++i){
+        std::cout << tests.tasks[i].path << ' ' << (tests.tasks[i].result ? GREEN_TC : RED_TC) << tests.tasks[i].info << '\n';
+        std::cout << WHITE_TC;
+    }
+
+#else
+    M68K cpu;
+    BUS bus;
+    auto [_, res] = test_m68k_instruction("/Users/prazd/Desktop/dev/m68000/v1/EORItoCCR.json",cpu, bus);
+    std::cout << res;
+#endif
 }

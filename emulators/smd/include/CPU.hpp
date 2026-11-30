@@ -371,6 +371,7 @@ struct M68K {
         unsigned char d1_b{};
 
         unsigned d_l{};
+        bool read_dl_h = false;
         unsigned prefetched{};
         unsigned char ea_src{};
         unsigned char ea_dst{};
@@ -485,6 +486,16 @@ struct M68K {
                 if (!get_sreg(SupervisorMode)){
                     FILL_PREFETCH(is_back) // exception
                 }
+                break;
+            }
+            // TODO: check
+            case EORItoCCR:
+            case ANDItoCCR: {
+                prefetch_q.clear();
+                pc-=2;
+                FILL_PREFETCH(is_back)
+                FILL_PREFETCH(is_back)
+                break;
             }
         }
     }
@@ -510,8 +521,7 @@ struct M68K {
         if (di.opsz == BYTE){
             di.d_l &= 0xff;
         } else if (di.opsz == LONG){
-            di.d_l <<= 16;
-            di.d_l |= read_prefetch_q();
+            di.read_dl_h = true;
             iops_q.push_back({.iop = InstNextPrefetch});
         }
     }
