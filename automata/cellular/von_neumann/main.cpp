@@ -104,55 +104,42 @@ struct Automata {
                 case S11:  return is_signal ? C00 : T13;
             }
             if (std::any_of(std::begin(transport_normal), std::end(transport_normal), [current](auto el){return el == current;})){
+                if (is_spec_signal) return U;
                 if (current == T03 && (up == C01    ||   up == C11)) return T03A;
                 if (current == T01 && (down == C01  || down == C11)) return T01A;
                 if (current == T00 && (left == C01  || left == C11)) return T00A;
                 if (current == T02 && (right == C01 || right == C11)) return T02A;
-                return is_norm_signal ? (State)(current + 4): (State)(is_spec_signal ? U : current);
-            }
-            if (std::any_of(std::begin(transport_normal_active), std::end(transport_normal_active), [current](auto el){return el == current;})){
+                return is_norm_signal ? (State)(current + 4): (State)(current);
+            } else if (std::any_of(std::begin(transport_normal_active), std::end(transport_normal_active), [current](auto el){return el == current;})){
+                if (is_spec_signal) return U;
                 if (current == T03A && (up == C01    ||   up == C11)) return T03A;
                 if (current == T01A && (down == C01  || down == C11)) return T01A;
                 if (current == T00A && (left == C01  || left == C11)) return T00A;
                 if (current == T02A && (right == C01 || right == C11)) return T02A;
-                return is_norm_signal ? (State)(current): (State)(is_spec_signal ? U : current-4);
-            }
-            if (std::any_of(std::begin(transport_special), std::end(transport_special), [current](auto el){return el == current;})){
+                return is_norm_signal ? (State)(current): (State)(current-4);
+            } else if (std::any_of(std::begin(transport_special), std::end(transport_special), [current](auto el){return el == current;})){
+                if (is_norm_signal) return U;
                 if (current == T13 && (up == C01    ||   up == C11)) return  T13A;
                 if (current == T11 && (down == C01  || down == C11)) return  T11A;
                 if (current == T10 && (left == C01  || left == C11)) return  T10A;
                 if (current == T12 && (right == C01 || right == C11)) return T12A;
-                return is_spec_signal ? (State)(current + 4): (State)(is_norm_signal ? U : current);
-            }
-            if (std::any_of(std::begin(transport_special_active), std::end(transport_special_active), [current](auto el){return el == current;})){
+                return is_spec_signal ? (State)(current + 4): (State)(current);
+            } else if (std::any_of(std::begin(transport_special_active), std::end(transport_special_active), [current](auto el){return el == current;})){
+                if (is_norm_signal) return U;
                 if (current == T13A && (up == C01    ||   up == C11)) return T13A;
                 if (current == T11A && (down == C01  || down == C11)) return T11A;
                 if (current == T10A && (left == C01  || left == C11)) return T10A;
                 if (current == T12A && (right == C01 || right == C11)) return T12A;
-                return is_spec_signal ? (State)(current): (State)(is_norm_signal ? U : current-4);
+                return is_spec_signal ? (State)(current): (State)(current-4);
             } else if (std::any_of(std::begin(confluent), std::end(confluent), [current](auto el){return el == current;})){
+                if (is_spec_signal) return U;
                 switch(current){
-                    case C00: {
-                        if (!is_norm_signal || is_inactive_norm_signal) return C00;
-                        return C01;
-                    }
-                    case C01: {
-                        if (!is_norm_signal || is_inactive_norm_signal) return C10;
-                        return C11;
-                    }
-                    case C10: {
-                        if (!is_norm_signal || is_inactive_norm_signal) return C00;
-                        return C01;
-                    }
-                    case C11 :{
-                        if (!is_norm_signal || is_inactive_norm_signal) return C10;
-                        return C11;
-                    }
+                    case C00: return (!is_norm_signal || is_inactive_norm_signal) ? C00 : C01;
+                    case C01: return (!is_norm_signal || is_inactive_norm_signal) ? C10 : C11;
+                    case C10: return (!is_norm_signal || is_inactive_norm_signal) ? C00 : C01;
+                    case C11: return (!is_norm_signal || is_inactive_norm_signal) ? C10 : C11;
                 }
             }
-
-            
-
             return current;
        }
     };
