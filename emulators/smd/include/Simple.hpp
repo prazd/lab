@@ -254,8 +254,6 @@ T rotl(T val, size_t count, size_t bits = sizeof(T) * CHAR_BIT){
     while(count){
         bool b = (val >> (bits-1)) & (T)1;
         val <<= 1;
-        val &= (((T)1 << bits) - 1);
-        val &= ~((T)1);
         val |= b;
         --count;
     }

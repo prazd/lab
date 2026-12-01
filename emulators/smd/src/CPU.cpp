@@ -935,7 +935,7 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
             break;
         }
         case AND: {
-            unsigned res = ((dregs[di.r_dst]) & (operand_a_l)) & di.mask;
+            unsigned res = (operand_a_l & operand_b_l) & di.mask;
             set_sreg(Carry,  0);
             set_sreg(Overflow, 0);
             set_sreg(Negative, res & di.sign_bit);
@@ -951,7 +951,7 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
         }
 
         case ANDI:{
-            auto res = ((operand_a_l) & (di.d_l)) & di.mask;
+            auto res = (di.d_l & operand_b_l) & di.mask;
             set_sreg(Carry,  0);
             set_sreg(Overflow, 0);
             set_sreg(Negative, res & di.sign_bit);
@@ -961,7 +961,6 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
         }
 
         case ASR: {
-            // TODO: check
             if (di.dst_type == OT_EA){
                 unsigned long res = operand_b_l & di.mask;
                 bool last_v = 0;
@@ -977,7 +976,6 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
                 dst_value = res & di.mask;
                 break;
             }
-            // TODO: check
             auto shift = di.opmode ? dregs[di.r_src] & 0x3f : (!di.r_src ? 8 : di.r_src);
             unsigned long res = dregs[di.r_dst] & di.mask;
             bool last_v = 0;
@@ -997,7 +995,6 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
         }
 
         case ASL:{
-            // TODO: check
             if (di.dst_type == OT_EA){
                 unsigned long res = operand_b_l & di.mask;
                 unsigned last_v = res & di.sign_bit;
@@ -1010,7 +1007,6 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
                 dst_value = res & di.mask;
                 break;
             }
-            // TODO: check
             auto shift = di.opmode ? dregs[di.r_src] & 0x3f : (!di.r_src ? 8 : di.r_src);
             bool v = false;
             unsigned long res = dregs[di.r_dst] & di.mask;
@@ -1503,7 +1499,7 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
             long res = 0l - (operand_b_l);
             set_sreg(Negative, res & di.sign_bit);
             set_sreg(Carry,  operand_b_l != 0);
-            set_sreg(Extend,  operand_b_l  != 0);
+            set_sreg(Extend,  operand_b_l != 0);
             set_sreg(Zero,      res == 0);
             set_sreg(Overflow, operand_b_l == di.sign_bit);
             dst_value = res & di.mask;
@@ -1511,13 +1507,13 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
         }
 
         case NEGX: {
-            long arg = operand_b_l + get_sreg(Extend);
-            long res = (0l - arg);
-            set_sreg(Overflow, arg == di.sign_bit);
+            long arg = (operand_b_l & di.mask) + get_sreg(Extend);
+            long res = (0l - arg) & di.mask;
+            set_sreg(Overflow, (operand_b_l & di.mask) == di.sign_bit && !get_sreg(Extend));
             set_sreg(Negative, res & di.sign_bit);
             set_sreg(Carry,  arg > 0);
             set_sreg(Extend,  arg > 0);
-            set_sreg(Zero,      res != 0 ? 0 : get_sreg(Zero));
+            set_sreg(Zero,      (res & di.mask) != 0 ? 0 : get_sreg(Zero));
             dst_value = res & di.mask;
             break;
         }
@@ -1757,7 +1753,11 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
             break;
         }
         case SWAP:{
-            rotl(dregs[di.r_dst], 16);
+            dregs[di.r_dst] = rotl(dregs[di.r_dst], 16);
+            set_sreg(Negative, dregs[di.r_dst] & 0x80'00'00'00);
+            set_sreg(Zero, dregs[di.r_dst] == 0);
+            set_sreg(Overflow, 0);
+            set_sreg(Carry, 0);
             break;
         }
         case TAS: {
@@ -2027,7 +2027,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
                                                                       !(ea_mode == 0x7 && (ea_reg == 0x4 || ea_reg == 0x2 || ea_reg == 0x3)) )
         ))))
      ){
-        unsigned char rx = (val >> 9) & 0x3;
+        unsigned char rx = (val >> 9) & 0x7;
         OperandSize opsz{};
         if (opmode == 0x0 || opmode == 0x4)
             opsz = BYTE;
@@ -3242,6 +3242,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .opsz = WORD,
             .i_sz = 2,
             .dst_type = OT_DREG,
+            .sreg_only = true,
         };
     }
 

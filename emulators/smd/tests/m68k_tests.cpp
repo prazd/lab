@@ -148,6 +148,7 @@ std::string_view t_str[] = {
     TD"NOP.json",
     TD"NOT.b.json", TD"NOT.w.json",TD"NOT.l.json",
     TD"NEG.b.json", TD"NEG.w.json", TD"NEG.l.json",
+    TD"NEGX.b.json", TD"NEGX.w.json", TD"NEGX.l.json",
     TD"CLR.b.json", TD"CLR.w.json", TD"CLR.l.json",
     TD"NBCD.json",
     TD"ABCD.json",
@@ -162,7 +163,9 @@ std::string_view t_str[] = {
     TD"ROXL.b.json", TD"ROXL.w.json", TD"ROXL.l.json",
     TD"ROXR.b.json", TD"ROXR.w.json", TD"ROXR.l.json",
     TD"OR.b.json", TD"OR.w.json", TD"OR.l.json",
-    TD"ANDItoCCR.json", TD"EORItoCCR.json"
+    TD"ANDItoCCR.json", TD"EORItoCCR.json",
+    TD"AND.b.json",TD"AND.w.json",TD"AND.l.json",
+    TD"SWAP.json",
 };
 
 #define GREEN_TC "\033[32m"
@@ -189,7 +192,7 @@ int main(){
 #else
     M68K cpu;
     BUS bus;
-    auto [_, res] = test_m68k_instruction("/Users/prazd/Desktop/dev/m68000/v1/EORItoCCR.json",cpu, bus);
+    auto [_, res] = test_m68k_instruction("/Users/prazd/Desktop/dev/m68000/v1/NEGX.l.json",cpu, bus);
     std::cout << res;
 #endif
 }
