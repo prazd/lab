@@ -1,12 +1,13 @@
 #include <iostream>
 #include <array>
 #include <algorithm>
+#include <sstream>
 #include "raylib.h"
 
 constexpr size_t WIDTH = 800;
 constexpr size_t HEIGHT = 800;
-constexpr size_t FIELD_WIDTH = 40;
-constexpr size_t FIELD_HEIGHT = 40;
+constexpr size_t FIELD_WIDTH = 20;
+constexpr size_t FIELD_HEIGHT = 20;
 constexpr size_t WIDTH_N = WIDTH/FIELD_WIDTH;
 constexpr size_t HEIGHT_N = HEIGHT/FIELD_HEIGHT;
 constexpr size_t STATE_W = 8;
@@ -216,6 +217,70 @@ void draw_figure_by_state(State s, Rectangle rec, float offset){
 
 }
 
+struct Input{
+    Rectangle rec{0,0,100,20};
+    std::stringstream ss;
+    std::string s;
+    void handle(){
+        if (CheckCollisionPointRec(GetMousePosition(), rec)){
+            if (IsKeyPressed(KEY_BACKSPACE)) s.pop_back();
+            if (auto c = GetCharPressed(); c) 
+                s += c;
+        }
+        ss << s;
+        ss << " |";
+        auto str = ss.str();
+        DrawRectangleLinesEx(rec, 1.f, BLACK);
+        DrawText(str.data(), rec.x, rec.y, 10.f, BLACK);
+        ss.str("");
+    }
+};
+
+struct InputMenu{
+    Rectangle rec{0,0,200,200};
+    Rectangle fill_button{0,0,20,20};
+    Input input;
+    Automata& a;
+    ssize_t active_pos = 0;
+    InputMenu(Automata& a): a(a){}
+    bool active = false;
+
+    ssize_t find_pos(){
+        for (size_t i = 0; i < HEIGHT_N; ++i){
+            for (size_t j = 0; j < WIDTH_N; ++j){
+            auto pos = (i * WIDTH_N) + j;
+            auto r = Rectangle{float(j * FIELD_WIDTH), float(i * FIELD_HEIGHT), FIELD_WIDTH, FIELD_HEIGHT};
+            if (CheckCollisionPointRec(GetMousePosition(), r)) return pos;
+           }
+        }
+        return -1;
+    }
+
+    void handle(){
+        if (IsKeyPressed(KEY_F)){
+            active = !active;
+            if (active) {
+                auto mouse = GetMousePosition();
+                active_pos = find_pos();
+                rec = Rectangle{mouse.x, mouse.y, 200, 200};
+                input.rec = Rectangle{mouse.x+10, mouse.y+10, input.rec.width, input.rec.height};
+                fill_button = Rectangle{mouse.x+input.rec.width + 10, mouse.y+10, fill_button.width, fill_button.height};
+            }
+        }
+        if (!active) return;
+        if (CheckCollisionPointRec(GetMousePosition(), fill_button) && IsMouseButtonPressed(0)){
+            auto s = input.s;
+            ssize_t pos = active_pos;
+            if (pos == -1) return;
+            for (auto el: s)
+                a.field[pos--].set_state(el == '0' ? T00 : T00A);
+        }
+        DrawRectangle(rec.x, rec.y, rec.width, rec.height, WHITE);
+        DrawRectangle(fill_button.x, fill_button.y, fill_button.width, fill_button.height, GREEN);
+        input.handle();
+    }
+};
+
 struct SelectMenu {
     static constexpr float offset = 16;
     State state = U;
@@ -278,6 +343,8 @@ int main(){
     InitWindow(WIDTH, HEIGHT, "VNA");
     SelectMenu sm;
     Automata a;
+    InputMenu im(a);
+
     auto grid = []{
         RenderTexture2D result = LoadRenderTexture(WIDTH, HEIGHT);
         BeginTextureMode(result);
@@ -289,6 +356,7 @@ int main(){
         EndTextureMode();
         return result;
     }();
+
     bool pressed = false;
     SetTargetFPS(60);
     while(!WindowShouldClose()){
@@ -302,11 +370,12 @@ int main(){
                     auto rec = Rectangle{float(j * FIELD_WIDTH), float(i * FIELD_HEIGHT), FIELD_WIDTH, FIELD_HEIGHT};
                     if (!sm.active && CheckCollisionPointRec(GetMousePosition(), rec) && (pressed ? IsMouseButtonPressed(0) : IsMouseButtonDown(0)))
                         a.field[pos].set_state(sm.state);
-                    draw_figure_by_state(a.field[pos].get_state(), rec, 20);
+                    draw_figure_by_state(a.field[pos].get_state(), rec, FIELD_WIDTH/2);
                 }
             }
             if (IsKeyPressed(KEY_N)) a.next();
             sm.draw();
+            im.handle();
             DrawFPS(0,0);
         EndDrawing();
     }
