@@ -12,7 +12,7 @@
 using nj = nlohmann::json;
 
 //https://github.com/SingleStepTests/m68000
-void set_initial(const nj& json, M68K& cpu){
+void set_initial(const nj& json, M68K& cpu, BUS& bus){
     for (size_t i = 0, e = std::size(cpu.dregs); i != e; ++i){
         auto s = str_num_template<3>("d&", i);
         cpu.dregs[i] = json["initial"][s.to_sv()];
@@ -33,22 +33,22 @@ void set_initial(const nj& json, M68K& cpu){
     cpu.prefetch_q.push_back(json["initial"]["prefetch"][1]);
 
     for (size_t i = 0, e = json["initial"]["ram"].size(); i != e; ++i)
-        BUS::m68kmem[json["initial"]["ram"][i][0]] = json["initial"]["ram"][i][1];
+        bus.m68kmem[json["initial"]["ram"][i][0]] = json["initial"]["ram"][i][1];
 
     cpu.was_exception = false;
 }
 
-bool cmp(std::string_view sv, auto current, auto expected){
+bool cmp(std::string_view sv, auto current, auto expected, auto& ss){
     if (current != expected){
-#if SINGLE_TEST
-        std::cout << sv  << " current:" << current << " expected:" << expected << '\n';
+#if 1
+        ss  << sv << " current:" << current << " expected:" << expected << '\n';
 #endif
         return false;
     }
     return true;
 }
 
-bool cmp_final(const nj& json, M68K& cpu){
+bool cmp_final(const nj& json, M68K& cpu, BUS& bus, auto& ss){
 #if 1
     if (cpu.was_exception) return true;
 #endif
@@ -56,33 +56,34 @@ bool cmp_final(const nj& json, M68K& cpu){
     // DREG
     for (size_t i = 0, e = std::size(cpu.dregs); i != e; ++i){
         auto s = str_num_template<3>("d&", i);
-        if (!cmp(s.to_sv(), cpu.dregs[i],  json["final"][s.to_sv()])) return false;
+        if (!cmp(s.to_sv(), cpu.dregs[i],  json["final"][s.to_sv()], ss)) return false;
     }
 
     // AREG
     for (size_t i = 0, e = std::size(cpu.aregs); i != e; ++i){
         auto s = str_num_template<3>("a&", i);
-        if (!cmp(s.to_sv(), cpu.aregs[i],  json["final"][s.to_sv()])) return false;
+        if (!cmp(s.to_sv(), cpu.aregs[i],  json["final"][s.to_sv()], ss)) return false;
     }
 
-    if (!cmp("usp", cpu.usp , json["final"]["usp"])) return false;
-    if (!cmp("ssp", cpu.ssp , json["final"]["ssp"])) return false;
-    if (!cmp("sr", cpu.sreg , json["final"]["sr"])) return false;
-    if (!cmp("pc", cpu.pc , json["final"]["pc"])) return false;
+    if (!cmp("usp", cpu.usp , json["final"]["usp"],ss)) return false;
+    if (!cmp("ssp", cpu.ssp , json["final"]["ssp"], ss)) return false;
+    if (!cmp("sr", cpu.sreg , json["final"]["sr"], ss)) return false;
+    if (!cmp("pc", cpu.pc , json["final"]["pc"], ss)) return false;
 
     for (size_t i = 0, e = json["final"]["ram"].size(); i != e; ++i){
-        if (BUS::m68kmem[json["final"]["ram"][i][0]] != json["final"]["ram"][i][1]) {
+        if (bus.m68kmem[json["final"]["ram"][i][0]] != json["final"]["ram"][i][1]) {
 
 #if 1
             // Ignore PC values for now
             if (cpu.was_exception &&
-            json["final"]["ram"][i][0] >= ((unsigned)(json["final"]["ssp"]) + 10) ||
-            json["final"]["ram"][i][0] >= ((unsigned)(json["final"]["usp"]) + 10)
+                    (json["final"]["ram"][i][0] >= ((unsigned)(json["final"]["ssp"]) + 10) ||
+                     json["final"]["ram"][i][0] >= ((unsigned)(json["final"]["usp"]) + 10))
             ) continue;
 #endif
 
-            std::cout << "mem error:" << i << " current:" <<  (int)BUS::m68kmem[json["final"]["ram"][i][0]] <<
-            " expected:" <<   json["final"]["ram"][i][1] << '\n';
+            ss << "mem error:" << i << " current:" <<  (int)bus.m68kmem[json["final"]["ram"][i][0]] <<
+            " expected:" <<   json["final"]["ram"][i][1] << " src_type:" <<
+            cpu.ot_str[cpu.di.src_type] << " dst_type:" << cpu.ot_str[cpu.di.dst_type] <<'\n';
             return false;
         }
     }
@@ -95,15 +96,20 @@ std::pair<bool, std::string> test_m68k_instruction(std::string_view path, M68K& 
     std::string raw_json_s;
     nj json = nj::parse(f);
     std::stringstream ss;
-    for (size_t i = 0, e = json.size(); i != e; ++i){
-        set_initial(json[i], cpu);
+    size_t sz = json.size();
+    size_t exceptions_count = 0;
+    for (size_t i = 0, e = sz; i != e; ++i){
+        set_initial(json[i], cpu, bus);
         cpu.step(bus);
-        if (auto is_ok = cmp_final(json[i], cpu); !is_ok){
+        exceptions_count += cpu.was_exception;
+        if (auto is_ok = cmp_final(json[i], cpu, bus, ss); !is_ok){
             ss << "Failed:" << i << ' ' << cpu.instructions_str[cpu.di.i];
             return {false, ss.str()};
         }
     }
-    return {true, "OK"};
+
+    ss << "OK " << " tests: " << sz << " skip: " << exceptions_count;
+    return {true, ss.str()};
 }
 
 struct alignas(64) Task {
@@ -147,7 +153,7 @@ void test_worker(Tests& t){
 std::string_view t_str[] = {
     TD"NOP.json",
     TD"NOT.b.json", TD"NOT.w.json",TD"NOT.l.json",
-    TD"NEG.b.json", TD"NEG.w.json", TD"NEG.l.json",
+    TD"NEG.b.json",  TD"NEG.w.json", TD"NEG.l.json",
     TD"NEGX.b.json", TD"NEGX.w.json", TD"NEGX.l.json",
     TD"CLR.b.json", TD"CLR.w.json", TD"CLR.l.json",
     TD"NBCD.json",
@@ -166,11 +172,17 @@ std::string_view t_str[] = {
     TD"ANDItoCCR.json", TD"EORItoCCR.json",
     TD"AND.b.json",TD"AND.w.json",TD"AND.l.json",
     TD"SWAP.json",
+    TD"LSL.b.json", TD"LSL.w.json",  TD"LSL.l.json",
+    TD"LSR.b.json", TD"LSR.w.json",  TD"LSR.l.json",
+    TD"MOVEA.w.json", TD"MOVEA.l.json"
 };
 
 #define GREEN_TC "\033[32m"
 #define RED_TC "\033[31m"
 #define WHITE_TC  "\033[39m"
+
+
+// TODO:  sr current:1049 expected:1024 Failed:435 NBCD
 
 int main(){
 #if !SINGLE_TEST
@@ -188,11 +200,10 @@ int main(){
         std::cout << tests.tasks[i].path << ' ' << (tests.tasks[i].result ? GREEN_TC : RED_TC) << tests.tasks[i].info << '\n';
         std::cout << WHITE_TC;
     }
-
 #else
     M68K cpu;
     BUS bus;
-    auto [_, res] = test_m68k_instruction("/Users/prazd/Desktop/dev/m68000/v1/NEGX.l.json",cpu, bus);
+    auto [_, res] = test_m68k_instruction("/Users/prazd/Desktop/dev/m68000/v1/MOVEA.l.json",cpu, bus);
     std::cout << res;
 #endif
 }

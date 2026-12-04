@@ -325,6 +325,19 @@ struct M68K {
         OT_LIST, // TODO: check
     };
 
+    static constexpr std::string_view ot_str[]{
+            "OT_EMPTY",
+            "OT_EA",
+            "OT_IMM",
+            "OT_DREG",
+            "OT_AREG",
+            "OT_CCR",
+            "OT_SR",
+            "OT_USP",
+            "OT_LABEL", // TODO: check
+            "OT_LIST",
+    };
+
     void inst_exec_check(BUS&);
     void inst_next_prefetch(BUS&);
 
@@ -375,12 +388,12 @@ struct M68K {
         unsigned prefetched{};
         unsigned char ea_src{};
         unsigned char ea_dst{};
-        bool read_ea{};
         bool calc_ea{};
         unsigned char opmode{};
         OperandSize opsz{};
         unsigned sign_bit{};
         unsigned mask{};
+        bool l_dst = false;
 
         bool read_displacement{};
         bool read_displacement_by_value{};
@@ -528,17 +541,18 @@ struct M68K {
 
     inline void try_data_and_address_regs_update(const DecodedInfo& di){
         if (di.sreg_only) return;
+        auto mask = di.l_dst ? 0xffffffff : di.mask;
         if (di.dst_type == OT_DREG) {
-            dregs[di.r_dst] &= ~di.mask;
+            dregs[di.r_dst] &= ~mask;
             dregs[di.r_dst] |= dst_value;
         } else if (di.dst_type == OT_AREG) {
-            aregs[di.r_dst] &= ~di.mask;
+            aregs[di.r_dst] &= ~mask;
             aregs[di.r_dst] |= dst_value;
         } else if (di.dst_type == OT_EA && di.ea_mode_dst == DataRegisterDirectMode){
-            dregs[di.ea_reg_dst] &= ~di.mask;
+            dregs[di.ea_reg_dst] &= ~mask;
             dregs[di.ea_reg_dst] |= dst_value;
         } else if (di.dst_type == OT_EA && di.ea_mode_dst == AddressRegisterDirectMode) {
-            aregs[di.ea_reg_dst] &= ~di.mask;
+            aregs[di.ea_reg_dst] &= ~mask;
             aregs[di.ea_reg_dst] |= dst_value;
         }
     }

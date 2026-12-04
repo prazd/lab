@@ -1,9 +1,14 @@
 #ifndef SMD_BUS_HPP
 #define SMD_BUS_HPP
 #include <cassert>
+#include <vector>
 #include "Constants.hpp"
 struct BUS {
-    S_MODE unsigned char m68kmem[1 << 24]{};
+#if DEBUG_MODE
+    std::vector<unsigned char> m68kmem;
+#else
+    static inline unsigned char m68kmem[1 << 24]{};
+#endif
     S_MODE unsigned char z80mem[1 << 16]{};
     enum MemSrc{M68Km, Z80m} memsrc = M68Km;
     enum Mode {UDS,LDS,UDS_LDS} mode = UDS_LDS;
@@ -11,7 +16,11 @@ struct BUS {
     unsigned short m68k_data{};
     unsigned char  z80_data{};
     unsigned char tick_count{};
-
+    BUS(){
+#if DEBUG_MODE
+        m68kmem.resize(1 << 24);
+#endif
+    }
     bool r_in_progress = false;
     bool w_in_progress = false;
 
