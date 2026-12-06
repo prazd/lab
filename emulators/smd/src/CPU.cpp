@@ -1692,35 +1692,28 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
             //  In the MC68000 and MC68008, a memory destination is read before it is written.
         }
         case SUB: {
-            // TODO: check
-            unsigned long res{};
-            if (di.opmode){
-                res = (dregs[di.r_dst] & di.mask) - (operand_a_l & di.mask);
-                set_sreg(Extend, (operand_a_l & di.mask) > (dregs[di.r_dst] & di.mask));
-                set_sreg(Carry,  (operand_a_l & di.mask) > (dregs[di.r_dst] & di.mask));
-                set_sreg(Overflow, ((dregs[di.r_dst] & di.sign_bit) == (operand_a_l & di.sign_bit)) && ((res & di.sign_bit) != (dregs[di.d1_b] & di.sign_bit)));
-            } else {
-                res = (operand_a_l & di.mask) - (dregs[di.r_dst] & di.mask);
-                set_sreg(Extend, (dregs[di.r_dst] & di.mask) > (operand_a_l & di.mask));
-                set_sreg(Carry, (dregs[di.r_dst] & di.mask) > (operand_a_l & di.mask));
-                set_sreg(Overflow, ((dregs[di.r_dst] & di.sign_bit) == (operand_a_l & di.sign_bit)) && ((res & di.sign_bit) != (operand_a_l & di.sign_bit)));
-            }
+            unsigned long res = (operand_b_l - operand_a_l) & di.mask;
+            set_sreg(Extend, (operand_a_l & di.mask) > (operand_b_l & di.mask));
+            set_sreg(Carry, (operand_a_l & di.mask) > (operand_b_l & di.mask));
+            set_sreg(Overflow, ((operand_b_l & di.sign_bit) != (operand_a_l & di.sign_bit)) &&
+                               ((res & di.sign_bit) == (operand_a_l & di.sign_bit)));
             set_sreg(Negative, res & di.sign_bit);
             set_sreg(Zero,      (res & di.mask) == 0);
-            dst_value = res &= di.mask;
+            dst_value = res & di.mask;
             break;
         }
 
         case SUBA: {
-            aregs[di.r_dst] -= (opsz == WORD ? sign_extend_to_l((unsigned short)operand_a_l) : operand_a_l);
+            dst_value = aregs[di.r_dst] - (opsz == WORD ? sign_extend_to_l((unsigned short)operand_a_l) : operand_a_l);
             break;
         }
 
         case SUBI: {
-            auto res = (operand_a_l & di.mask) - (di.d_l & di.mask);
-            set_sreg(Extend, (di.d_l & di.mask) > (operand_a_l & di.mask));
-            set_sreg(Carry, (di.d_l & di.mask) > (operand_a_l & di.mask));
-            set_sreg(Overflow, ((di.d_l & di.sign_bit) != (operand_a_l & di.sign_bit)) && ((res & di.sign_bit) != (operand_a_l & di.sign_bit)));
+            auto res = (operand_b_l - di.d_l);
+            set_sreg(Extend, di.d_l > operand_b_l);
+            set_sreg(Carry, di.d_l > operand_b_l);
+            set_sreg(Overflow, ((operand_b_l & di.sign_bit) != (di.d_l & di.sign_bit)) &&
+                               ((res & di.sign_bit) == (di.d_l & di.sign_bit)));
             set_sreg(Negative, res & di.sign_bit);
             set_sreg(Zero,      (res & di.mask) == 0);
             dst_value = res & di.mask;
@@ -1728,29 +1721,38 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
         }
 
         case SUBQ: {
-            auto imm = di.d1_b + 1;
-            auto res = (operand_a_l & di.mask) - imm;
-            set_sreg(Extend, imm > (operand_a_l & di.mask));
-            set_sreg(Carry,  imm > (operand_a_l & di.mask));
-            set_sreg(Overflow, ((imm & di.sign_bit) != (operand_a_l & di.sign_bit)) && ((res & di.sign_bit) != (operand_a_l & di.sign_bit)));
-            set_sreg(Negative, res & di.sign_bit);
-            set_sreg(Zero,      (res & di.mask) == 0);
+            auto imm = !di.d1_b ? 8 : di.d1_b;
+            auto res = (operand_b_l & di.mask) - imm;
+            if (di.ea_mode_dst != AddressRegisterDirectMode){
+                set_sreg(Extend, imm > (operand_b_l & di.mask));
+                set_sreg(Carry,  imm > (operand_b_l & di.mask));
+                set_sreg(Overflow,
+                         ((imm & di.sign_bit) != (operand_b_l & di.sign_bit)) &&
+                            ((res & di.sign_bit) == (imm & di.sign_bit)));
+                set_sreg(Negative, res & di.sign_bit);
+                set_sreg(Zero,      (res & di.mask) == 0);
+            }
             dst_value = res & di.mask;
             break;
         }
 
         case SUBX: {
-            // TODO: check
-            unsigned a = di.opmode ? operand_a_l & di.mask : dregs[di.r_dst] & di.mask;
-            unsigned b = di.opmode ? operand_b_l & di.mask : dregs[di.r_src] & di.mask;
-            unsigned res = a - b - get_sreg(Extend);
-            set_sreg(Extend, ((b + get_sreg(Extend)) & di.mask) > (a & di.mask));
-            set_sreg(Carry,  ((b + get_sreg(Extend)) & di.mask) > (a & di.mask));
-            set_sreg(Overflow, (((b + get_sreg(Extend) & di.mask) & di.sign_bit) != (a & di.sign_bit)) &&
-                                        ((res & di.sign_bit) != (a & di.sign_bit)));
+            long res = 0;
+            bool v = false;
+            // TODO: simplify
+            if (di.opsz == BYTE){
+                res = (long)((char)(operand_b_l & di.mask)) - (long)((char)(operand_a_l & di.mask)) - get_sreg(Extend);
+            } else if (di.opsz == WORD) {
+                res = (long)((short)(operand_b_l & di.mask)) - (long)((short)(operand_a_l)) - get_sreg(Extend);
+            } else if (di.opsz == LONG){
+                res = (long)((int)(operand_b_l & di.mask)) - (long)((int)(operand_a_l)) - get_sreg(Extend);
+            }
+            set_sreg(Extend, ((operand_a_l + get_sreg(Extend))) > (operand_b_l));
+            set_sreg(Carry,  ((operand_a_l + get_sreg(Extend))) > (operand_b_l));
+            set_sreg(Overflow, (res > (di.sign_bit-1) || res < ((long)di.sign_bit * -1)));
             set_sreg(Negative, res & di.sign_bit);
             set_sreg(Zero,      res ? 0 : get_sreg(Zero));
-            dst_value = res;
+            dst_value = res & di.mask;
             break;
         }
         case SWAP:{
@@ -3081,6 +3083,9 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
                     ((opmode == 0x4 || opmode == 0x5 || opmode == 0x6) &&
                     (ea_mode != 0x0 || ea_mode != 0x1 && !(ea_mode == 0x7 && (ea_reg == 0x4 || ea_mode == 0x3 || ea_mode == 0x2)))
                     )
+                    // TODO: check
+            ) && !((opmode == 0x4 || opmode == 0x0 || opmode == 0x5 || opmode == 0x6) && ea_mode == 0x1)
+             && !((opmode == 0x4 || opmode == 0x5 || opmode == 0x6) && (ea_mode == 0x0)
             )) {
         unsigned char reg = (val >> 9) & 0x7;
         OperandSize opsz{};
@@ -3091,7 +3096,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
         } else {
             opsz = LONG;
         }
-        auto mode = (opmode == 0x0 || opmode == 0x1 || opmode == 0x2);
+        auto mode = !(opmode == 0x0 || opmode == 0x1 || opmode == 0x2);
         return {
             .i =  SUB,
             .r_dst = (unsigned char)(mode ? 0 : reg),
@@ -3131,6 +3136,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .dst_type = OT_AREG,
             .ea_reg_src = ea_reg,
             .ea_mode_src = am,
+            .l_dst = true,
         };
     }
 
@@ -3176,20 +3182,19 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
         unsigned char rm = (val >> 3) & 0x1;
         return {
             .i = SUBX,
-            .r_dst = rx,
-            .r_src = ry,
+            .r_dst = ry,
+            .r_src = rx,
             .d1_b = sz,
             .opmode = rm,
             .read_predec_args = !!rm,
             .opsz = (OperandSize)(1 << sz),
             .i_sz = 2,
-            // TODO: check
             .src_type = (rm ? OT_EA : OT_DREG),
             .dst_type = (rm ? OT_EA : OT_DREG),
-            .ea_reg_src = (unsigned char)(rm ? ea_reg : 0),
-            .ea_mode_src = (rm ? am : Unknown),
-            .ea_reg_dst = (unsigned char)(rm ? ea_reg : 0),
-            .ea_mode_dst = (rm ? am : Unknown),
+            .ea_reg_src = (unsigned char)(rm ? rx : 0),
+            .ea_mode_src = (rm ? AddressRegisterIndirectPreDecMode : Unknown),
+            .ea_reg_dst = (unsigned char)(rm ? ry : 0),
+            .ea_mode_dst = (rm ? AddressRegisterIndirectPreDecMode : Unknown),
         };
     }
 

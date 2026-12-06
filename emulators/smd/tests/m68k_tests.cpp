@@ -6,6 +6,7 @@
 #include <thread>
 #include <vector>
 #include <sstream>
+#include <unordered_set>
 
 #define SINGLE_TEST 0
 
@@ -98,9 +99,11 @@ std::pair<bool, std::string> test_m68k_instruction(std::string_view path, M68K& 
     std::stringstream ss;
     size_t sz = json.size();
     size_t exceptions_count = 0;
+    std::unordered_set<M68K::Instruction> iset{};
     for (size_t i = 0, e = sz; i != e; ++i){
         set_initial(json[i], cpu, bus);
         cpu.step(bus);
+        iset.insert(cpu.di.i);
         exceptions_count += cpu.was_exception;
         if (auto is_ok = cmp_final(json[i], cpu, bus, ss); !is_ok){
             ss << "Failed:" << i << ' ' << cpu.instructions_str[cpu.di.i];
@@ -108,7 +111,9 @@ std::pair<bool, std::string> test_m68k_instruction(std::string_view path, M68K& 
         }
     }
 
-    ss << "OK " << " tests: " << sz << " skip: " << exceptions_count;
+    ss << "OK " << " tests: " << sz << " skip: " << exceptions_count << " Instructions:";
+    for (auto el: iset)
+        ss << cpu.instructions_str[el] << ' ';
     return {true, ss.str()};
 }
 
@@ -174,7 +179,10 @@ std::string_view t_str[] = {
     TD"SWAP.json",
     TD"LSL.b.json", TD"LSL.w.json",  TD"LSL.l.json",
     TD"LSR.b.json", TD"LSR.w.json",  TD"LSR.l.json",
-    TD"MOVEA.w.json", TD"MOVEA.l.json"
+    TD"MOVEA.w.json", TD"MOVEA.l.json",
+    TD"SUB.b.json", TD"SUB.w.json", TD"SUB.l.json",
+    TD"SUBA.w.json", TD"SUBA.l.json",
+    TD"SUBX.b.json", TD"SUBX.w.json", TD"SUBX.l.json"
 };
 
 #define GREEN_TC "\033[32m"
@@ -182,8 +190,9 @@ std::string_view t_str[] = {
 #define WHITE_TC  "\033[39m"
 
 
-// TODO:  sr current:1049 expected:1024 Failed:435 NBCD
-
+// TODO: sr current:1049 expected:1024 Failed:435 NBCD
+// TODO: SUB.w.json sr current:42760 expected:42777 Failed:187 SUBI
+// TODO: sr current:9480 expected:9497 Failed:1 SUBX
 int main(){
 #if !SINGLE_TEST
     Tests tests;
@@ -203,7 +212,7 @@ int main(){
 #else
     M68K cpu;
     BUS bus;
-    auto [_, res] = test_m68k_instruction("/Users/prazd/Desktop/dev/m68000/v1/MOVEA.l.json",cpu, bus);
+    auto [_, res] = test_m68k_instruction("/Users/prazd/Desktop/dev/m68000/v1/SUBX.l.json",cpu, bus);
     std::cout << res;
 #endif
 }
