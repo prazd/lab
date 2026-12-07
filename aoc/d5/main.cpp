@@ -2,6 +2,7 @@
 #include <charconv>
 #include <cmath>
 #include <cassert>
+#include <vector>
 
 struct FancyMicrowave {
     enum Command {Concat, Mul, Div, Replace, Oct, Bksp};
@@ -69,6 +70,23 @@ struct FancyMicrowave {
             }
         }
     }
+
+    static inline auto generate_indexes_cmds(size_t n, size_t cmd_sz){
+        std::vector<std::vector<size_t>> res;
+        auto sz = std::pow(cmd_sz, n);
+        res.reserve(sz);
+        for (size_t i = 0; i != sz; ++i){
+            std::vector<size_t> tmp;
+            auto k = i;
+            for (size_t j = 0; j != n; ++j){
+                tmp.push_back(k%cmd_sz);
+                k/=cmd_sz;
+            }
+            res.push_back(tmp);
+        }
+        return res;
+    }
+
     constexpr Command parse(std::string_view sv){
         if (sv[1] == '*') return Mul;
         if (sv[1] == '/') return Div;
@@ -112,6 +130,18 @@ consteval void tests(){
     assert(fm.n == 211);
 }
 
+// TODO: finish tests
 int main(){
     tests();
+    auto r1 = FancyMicrowave::generate_indexes_cmds(1, 6);
+    auto r2 = FancyMicrowave::generate_indexes_cmds(2, 6);
+    auto r3 = FancyMicrowave::generate_indexes_cmds(3, 6);
+    std::vector<std::vector<size_t>> r{};
+    r.reserve(r1.size() + r2.size() + r3.size());
+    std::merge(r1.begin(), r1.end(), r2.begin(), r2.end(), std::back_inserter(r));
+    std::copy(r3.begin(), r3.end(), std::back_inserter(r));
+    for (const auto& v: r){
+        for (auto el: v) std::cout << el << ' ';
+        std::cout << '\n';
+    }
 }
