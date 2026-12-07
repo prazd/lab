@@ -182,7 +182,13 @@ std::string_view t_str[] = {
     TD"MOVEA.w.json", TD"MOVEA.l.json",
     TD"SUB.b.json", TD"SUB.w.json", TD"SUB.l.json",
     TD"SUBA.w.json", TD"SUBA.l.json",
-    TD"SUBX.b.json", TD"SUBX.w.json", TD"SUBX.l.json"
+    TD"SUBX.b.json", TD"SUBX.w.json", TD"SUBX.l.json",
+         TD"ADD.b.json", TD"ADD.w.json", TD"ADD.l.json",
+    TD"ADDA.w.json", TD"ADDA.l.json",
+    TD"ADDX.b.json", TD"ADDX.w.json", TD"ADDX.l.json",
+         TD"PEA.json",
+         TD"UNLINK.json",
+         TD"EOR.b.json", TD"EOR.w.json", TD"EOR.l.json"
 };
 
 #define GREEN_TC "\033[32m"
@@ -212,7 +218,8 @@ int main(){
 #else
     M68K cpu;
     BUS bus;
-    auto [_, res] = test_m68k_instruction("/Users/prazd/Desktop/dev/m68000/v1/SUBX.l.json",cpu, bus);
+    // TODO: finish
+    auto [_, res] = test_m68k_instruction("/Users/prazd/Desktop/dev/m68000/v1/EOR.l.json",cpu, bus);
     std::cout << res;
 #endif
 }

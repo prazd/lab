@@ -51,21 +51,21 @@ void M68K::fill_bus_read_req(unsigned address, BusReadDest brd, OperandSize sz, 
     switch (sz) {
         case BYTE: {
             iops_q.push_back({.address = even_addr, .iop = BusReadReq, .brd = brd, .bus_mode = ((address & 1) ? BUS::LDS : BUS::UDS)});
-            iops_q.push_back({.iop = BusReadWait, .brd = brd, .n = n});
+            iops_q.push_back({.iop = BusReadWait, .brd = brd, .opsz = sz, .n = n});
             break;
         }
         case WORD: {
             if (is_bad_address(address, true, brd == BRDPrefetchQ)) return;
             iops_q.push_back({.address = even_addr, .iop = BusReadReq, .brd = brd, .bus_mode = BUS::UDS_LDS});
-            iops_q.push_back({.iop = BusReadWait, .brd = brd, .n = n});
+            iops_q.push_back({.iop = BusReadWait, .brd = brd, .n = n, .opsz = sz});
             break;
         }
         case LONG: {
             if (is_bad_address(address, true, brd == BRDPrefetchQ)) return;
             iops_q.push_back({.address = even_addr, .iop = BusReadReq, .brd = brd, .bus_mode = BUS::UDS_LDS});
-            iops_q.push_back({.iop = BusReadWait, .brd = brd, .n = n});
+            iops_q.push_back({.iop = BusReadWait, .brd = brd, .n = n, .opsz = sz});
             iops_q.push_back({.address = even_addr + 2, .iop = BusReadReq, .brd = BusReadDest((int)brd + 1), .bus_mode = BUS::UDS_LDS});
-            iops_q.push_back({.iop = BusReadWait, .brd = BusReadDest((int)brd + 1), .n = n});
+            iops_q.push_back({.iop = BusReadWait, .brd = BusReadDest((int)brd + 1), .n = n, .opsz = sz});
             break;
         }
     }
@@ -489,10 +489,12 @@ void M68K::handle_ea(InternalOp iop, M68K::DecodedInfo& di, BUS& bus) {
     if (iop <= CalcEA_AREG_IndirectDst_Addr) {
         addr = aregs[reg];
         if (!is_addr) instant_bus_read_req(addr, brd_op, di.opsz, bus);
+        else op = addr;
         ready = true;
     } else if (iop >= CalcEA_AREG_PostIncSrc && iop <= CalcEA_AREG_PostIncDst_Addr){
         addr = aregs[reg];
         if (!is_addr) instant_bus_read_req(addr, brd_op, di.opsz, bus);
+        else op = addr;
         // TODO: check
         if(!((exception && !is_src) && di.i != CMPI)) aregs[reg] += (reg == 7 ? di.opsz != LONG ? 2 : 4 : di.opsz);
         ready = true;
@@ -500,35 +502,42 @@ void M68K::handle_ea(InternalOp iop, M68K::DecodedInfo& di, BUS& bus) {
         addr = aregs[reg] -= (reg == 7 ? di.opsz != LONG ? 2 : 4 : di.opsz);
         if (!calc_skip) iops_q.push_front({.iop = INOP});
         if (!is_addr) instant_bus_read_req(addr, brd_op, di.opsz, bus);
+        else op = addr;
         ready = true;
     } else if (iop >= CalcEA_AREG_IndirectDispModeSrc && iop <= CalcEA_AREG_IndirectDispModeDst_Addr) {
         addr = aregs[reg] + sign_extend_to_l(read_prefetch_q());
         if (!is_addr) instant_bus_read_req(addr, brd_op, di.opsz, bus);
+        else op = addr;
         di.ready_src = true;
     } else if (iop >= CalcEA_AREG_IndirectIndexModeSrc && iop <= CalcEA_AREG_IndirectIndexModeDst_Addr) {
         addr = aregs[reg] + calc_xn();
         if (!calc_skip) iops_q.push_front({.iop = INOP}); // calc time
         if (!is_addr) instant_bus_read_req(addr, brd_op, di.opsz, bus);
+        else op = addr;
         di.ready_src = true;
     } else if (iop >= CalcEA_PC_IndirectDispModeSrc && iop <= CalcEA_PC_IndirectDispModeDst_Addr) {
         addr = (opcode_pc + 2) + sign_extend_to_l(read_prefetch_q());
         fill_prefetch_req_front();
         if (!is_addr) instant_bus_read_req(addr, brd_op, di.opsz, bus);
+        else op = addr;
         di.ready_src = true;
-    } else if (iop >= CalcEA_PC_IndirectIndexModeSrc && iop <= CalcEA_PC_IndirectIndexModeSrc) {
+    } else if (iop >= CalcEA_PC_IndirectIndexModeSrc && iop <= CalcEA_PC_IndirectIndexModeDst_Addr) {
         addr = (opcode_pc + 2) + calc_xn();
         if (!calc_skip) iops_q.push_front({.iop = INOP}); // calc time
         fill_prefetch_req_front();
         if (!is_addr) instant_bus_read_req(addr, brd_op, di.opsz, bus);
+        else op = addr;
         di.ready_src = true;
     } else if (iop >= CalcEA_AbsoluteShortSrc && iop <= CalcEA_AbsoluteShortDst_Addr){
         addr = sign_extend_to_l(read_prefetch_q());
         if (!is_addr) instant_bus_read_req(addr, brd_op, di.opsz, bus);
+        else op = addr;
         di.ready_dst = true;
     } else if (iop >= CalcEA_AbsoluteLongSrc && iop <= CalcEA_AbsoluteLongDst_Addr) {
         addr = (((unsigned)read_prefetch_q()) << 16) | read_prefetch_q();
         fill_prefetch_req_front(); // TODO: check
         if (!is_addr) instant_bus_read_req(addr, brd_op, di.opsz, bus);
+        else op = addr;
         di.ready_dst = true;
     } else if (iop >= CalcEA_ImmediateSrc && iop <= CalcEA_ImmediateDst_Addr) {
         op = read_prefetch_q();
@@ -574,7 +583,8 @@ void M68K::tick(BUS& bus){
             else if (di.read_displacement_by_value) read_displacement_by_value();
 //            if (di.read_prefetch) di.prefetched = read_prefetch_q(); // TODO: check
         } else if (di.src_type == OT_DREG){
-            operand_a_l = dregs[di.r_src] & di.mask; di.ready_src = true;
+            operand_a_l = dregs[di.r_src] & di.mask;
+            di.ready_src = true;
         } else if (di.src_type == OT_AREG){
             operand_a_l = aregs[di.r_src] & di.mask; di.ready_src = true;
         }
@@ -659,9 +669,14 @@ void M68K::tick(BUS& bus){
                     }
                     case BRDAddressRegisterL: {
                         switch (iopv.opsz) {
+                            // TODO: check
                             case BYTE: aregs[iopv.n] = sign_extend_to_l((unsigned char)(bus.m68k_get() & 0xff)); break;
-                            case WORD: aregs[iopv.n] = sign_extend_to_l(bus.m68k_get()); break;
-                            case LONG: aregs[iopv.n] &= 0xffff0000; aregs[iopv.n] |= (bus.m68k_get() & 0xff); break;
+                            case WORD:
+                                aregs[iopv.n] &= 0xffff0000;
+                                aregs[iopv.n] |= bus.m68k_get();
+                                break;
+                            default:
+                                aregs[iopv.n] &= 0xffff0000; aregs[iopv.n] |= (bus.m68k_get() & 0xff); break;
                         }
                         break;
                     }
@@ -879,58 +894,58 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
             break;
         }
         case ADD:{
-            operands_a_to_long();
-            unsigned res = (dregs[di.r_dst] & di.mask) + (operand_a_l & di.mask);
-            // TODO: move to function
+            unsigned long res = ((unsigned long)operand_b_l) + ((unsigned long)operand_a_l);
             set_sreg(Extend, res > di.mask);
             set_sreg(Carry,  res > di.mask);
             set_sreg(Negative, res & di.sign_bit);
             set_sreg(Zero,      (res & di.mask) == 0);
-            // TODO: check
-            if (di.opmode)
-                set_sreg(Overflow, ((dregs[di.r_dst] & di.sign_bit) == (operand_a_l & di.sign_bit)) && ((res & di.sign_bit) != (dregs[di.r_dst] & di.sign_bit)));
-            else
-                set_sreg(Overflow, ((dregs[di.r_dst] & di.sign_bit) == (operand_a_l & di.sign_bit)) && ((res & di.sign_bit) != (operand_a_l & di.sign_bit)));
+            set_sreg(Overflow, ((operand_b_l & di.sign_bit) == (operand_a_l & di.sign_bit)) && ((res & di.sign_bit) != (operand_a_l & di.sign_bit)));
             dst_value = res & di.mask;
             break;
         }
         case ADDA: {
-            operands_a_to_long();
-            dst_value = ((aregs[di.r_dst] & di.mask) + (operand_a_l & di.mask)) & di.mask;
+            auto arg = di.opsz == WORD ? sign_extend_to_l((unsigned short)(operand_a_l & di.mask)) : operand_a_l;
+            dst_value = (aregs[di.r_dst] + arg);
             break;
         }
         case ADDI: {
-            auto res = (operand_a_l & di.mask) + (operand_b_l & di.mask);
+            unsigned long res = ((unsigned long)operand_b_l + (di.d_l & di.mask));
             set_sreg(Extend, res > di.mask);
             set_sreg(Carry,  res > di.mask);
             set_sreg(Negative, res & di.sign_bit);
             set_sreg(Zero,      (res & di.mask) == 0);
-            set_sreg(Overflow, ((operand_a_l & di.sign_bit) == (operand_b_l & di.sign_bit)) && ((res & di.sign_bit) != (operand_a_l & di.sign_bit)));
+            set_sreg(Overflow, ((operand_b_l & di.sign_bit) == (di.d_l & di.sign_bit)) && ((res & di.sign_bit) != (di.d_l & di.sign_bit)));
             dst_value = res & di.mask;
             break;
         }
         case ADDQ: {
-            auto res = (operand_a_l & di.mask) + (di.d1_b);
+            unsigned long res = ((unsigned long)operand_b_l & di.mask) + (!di.d1_b ? 8 : di.d1_b);
             if (di.ea_mode_dst != AddressRegisterDirectMode){
                 set_sreg(Extend, res > di.mask);
                 set_sreg(Carry,  res > di.mask);
                 set_sreg(Negative, res & di.sign_bit);
                 set_sreg(Zero,      (res & di.mask) == 0);
-                set_sreg(Overflow, ((operand_a_l & di.sign_bit) == (di.d1_b & di.sign_bit)) && ((res & di.sign_bit) != (operand_a_l & di.sign_bit)));
-                break;
+                set_sreg(Overflow, (!(operand_b_l & di.sign_bit) && (res & di.sign_bit)));
             }
             dst_value = res & di.mask;
             break;
         }
         case ADDX: {
-            unsigned a = di.opmode ? (operand_a_l & di.mask) : dregs[di.r_dst] & di.mask;
-            unsigned b = di.opmode ? (operand_b_l & di.mask) : dregs[di.r_src] & di.mask;
-            unsigned res = a + b + get_sreg(Extend);
-            set_sreg(Overflow, ((a & di.sign_bit) == ((b + get_sreg(Extend) & di.mask) & di.sign_bit)) && ((res & di.sign_bit) != (operand_a_l & di.sign_bit)));
-            set_sreg(Extend, res > di.mask);
-            set_sreg(Carry,  res > di.mask);
-            set_sreg(Negative, res & di.sign_bit);
-            set_sreg(Zero,      res ? 0 : get_sreg(Zero));
+            // TODO: simplify
+            unsigned long res_u = (unsigned long)((operand_b_l & di.mask)) + (unsigned long)((operand_a_l & di.mask)) + get_sreg(Extend);
+            long res {};
+            if (di.opsz == BYTE){
+                res = (long)((char)(operand_b_l & di.mask)) + (long)((char)(operand_a_l & di.mask)) + get_sreg(Extend);
+            } else if (di.opsz == WORD) {
+                res = (long)((short)(operand_b_l & di.mask)) + (long)((short)(operand_a_l)) + get_sreg(Extend);
+            } else if (di.opsz == LONG){
+                res = (long)((int)(operand_b_l & di.mask)) + (long)((int)(operand_a_l)) + get_sreg(Extend);
+            }
+            set_sreg(Overflow, (res > (di.sign_bit-1) || res < ((long)di.sign_bit * -1)));
+            set_sreg(Extend, res_u > di.mask);
+            set_sreg(Carry,  res_u > di.mask);
+            set_sreg(Negative, res_u & di.sign_bit);
+            set_sreg(Zero,      (res_u & di.mask) ? 0 : get_sreg(Zero));
             dst_value = res & di.mask;
             break;
         }
@@ -1181,7 +1196,7 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
         }
 
         case EOR: {
-            auto res = ((dregs[di.r_src] & di.mask) ^ (operand_a_l & di.mask));
+            auto res = ((operand_b_l & di.mask) ^ (operand_a_l & di.mask));
             set_sreg(Carry,   0);
             set_sreg(Overflow,  0);
             set_sreg(Negative, res & di.sign_bit);
@@ -1191,7 +1206,7 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
         }
 
         case EORI: {
-            auto res = ((dregs[di.d1_b] & di.mask) ^ (di.d_l & di.mask));
+            auto res = ((operand_b_l & di.mask) ^ (di.d_l & di.mask));
             set_sreg(Carry,   0);
             set_sreg(Overflow,  0);
             set_sreg(Negative, res & di.sign_bit);
@@ -1555,7 +1570,7 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
         case PEA: {
             // TODO: check - https://github.com/larsbrinkhoff/m68k-microcode/blob/master/doc/Yacht.txt#L691
             SP-=4;
-            fill_bus_write_req(SP, operand_a_l, LONG);
+            fill_bus_write_req(SP, operand_b_l, LONG);
             break;
         }
 
@@ -1790,10 +1805,15 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
         }
 
         case UNLK:{
+            auto prev = SP;
             SP = aregs[di.r_dst];
             fill_bus_read_req(SP, BRDAddressRegisterH, WORD, di.r_dst);
-            fill_bus_read_req(SP, BRDAddressRegisterL, WORD, di.r_dst);
-            SP += 4;
+            fill_bus_read_req(SP+2, BRDAddressRegisterL, WORD, di.r_dst);
+            if (exception){
+                SP = prev;
+            } else {
+                SP += 4;
+            }
             break;
         }
 
@@ -1886,7 +1906,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
     unsigned char ea_reg = val & 0x7;
     auto am = to_address_mode((unsigned char)(val & 0x3f), true);
 
-    if ((((val >> 12) & 0xf) == 0b1100) && (((val >> 4) & 0x1f) == 0b10000)) {
+    if (((val >> 12) == 0xc) && (((val >> 4) & 0x1f) == 0x10)) {
         auto r =  (unsigned char)((val >> 3) & 0x1);
         return {
             .i = ABCD,
@@ -1908,7 +1928,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
     }
 
 
-    if (unsigned char opmode = (val >> 6) & 0x7; (((val >> 12) & 0xf) == 0xd)
+    if (unsigned char opmode = (val >> 6) & 0x7; (((val >> 12)) == 0xd)
         &&  (opmode == 0x3 || opmode == 0x7)
     ) {
         unsigned char rx = (val >> 9) & 0x7;
@@ -1924,6 +1944,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .dst_type = OT_AREG,
             .ea_reg_src = ea_reg,
             .ea_mode_src = am,
+            .l_dst = true,
         };
     }
 
@@ -1946,9 +1967,11 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
         bool mode = (opmode == 0b000 || opmode == 0b001 || opmode == 0b010);
         return {
             .i = ADD,
-            .r_dst = rx,
+            .r_dst = (unsigned char)(mode ? rx : 0),
+            .r_src = (unsigned char)(mode ? 0 : rx),
             .opsz = sz,
             .ea_src = (unsigned char)(val & 0x3f),
+            .ea_dst = (unsigned char)(val & 0x3f),
             .opmode = mode,
             .i_sz = (unsigned char)(2 + ea_i_sz( val & 0x3f, sz)),
             .src_type = (mode ? OT_EA : OT_DREG),
@@ -1961,28 +1984,25 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
     }
 
 
-    if (((val >> 8) & 0xff) == 0b0000'0110 &&
-        ea_mode != 0x1 && (ea_mode != 0x7 && ea_reg != 0x4 && !(ea_mode == 0x7 && (ea_reg == 0x4 || ea_reg == 0x2 || ea_reg == 0x3)))) {
-        unsigned char sz = (val >> 6) & 0x3;
+    if (unsigned char sz = (val >> 6) & 0x3; sz != 0x3 && ((val >> 8) & 0xff) == 0x6 &&
+        ea_mode != 0x1 && (!(ea_mode == 0x7 && (ea_reg == 0x4 || ea_reg == 0x2 || ea_reg == 0x3)))) {
         auto opsz = (OperandSize)(1 << sz);
         return {
-            .i = ADDI,
-            .ea_dst = (unsigned char)(val & 0x3f),
-            .opsz = opsz,
-            .read_displacement = true,
-            // TODO: update imm + ea logic
-            .i_sz = (unsigned char)(2 + ea_i_sz( val & 0x3f, opsz) + (1 << sz)),
-            .src_type = OT_IMM,
-            .dst_type = OT_EA,
-            .ea_reg_dst = ea_reg,
-            .ea_mode_dst = am,
+                .i = ADDI,
+                .ea_dst = (unsigned char)(val & 0x3f),
+                .opsz = opsz,
+                .read_displacement = true,
+                .i_sz = (unsigned char)(2 + ea_i_sz( val & 0x3f, opsz) + (1 << sz)),
+                .src_type = OT_IMM,
+                .dst_type = OT_EA,
+                .ea_reg_dst = ea_reg,
+                .ea_mode_dst = am,
         };
     }
 
-     if ((val >> 12) == 0b0101 && !(val & 0x100) &&
+     if (unsigned char sz = (val >> 6) & 0x3; sz != 0x3 && (val >> 12) == 0b0101 && !(val & 0x100) &&
              !(ea_mode == 0x7 && (ea_reg == 0x4 || ea_reg == 0x2 || ea_reg == 0x3))) {
-        unsigned char data = (val >> 9) & 0x3;
-        unsigned char sz = (val >> 6) & 0x3;
+        unsigned char data = (val >> 9) & 0x7;
         auto opsz = (OperandSize)(1 << sz);
         return {
             .i = ADDQ,
@@ -1998,8 +2018,8 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
     }
 
     if ((val >> 12) == 0b1101 && (val & 0x100) && !(val & 0x30)){
-        unsigned char rx = (val >> 9) & 0x3;
-        unsigned char ry = (val) & 0x3;
+        unsigned char rx = (val >> 9) & 0x7;
+        unsigned char ry = (val) & 0x7;
         unsigned char sz = (val >> 6) & 0x3;
         unsigned char mode = (val >> 3) & 0x1;
         return {
@@ -2008,15 +2028,13 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .r_dst = rx,
             .opmode = mode,
             .opsz = (OperandSize)(1 << sz),
-            .read_predec_args = (bool)mode,
             .i_sz = 2,
             .src_type = (mode ? OT_EA : OT_DREG),
             .dst_type = (mode ? OT_EA : OT_DREG),
-            .ea_reg_src = (unsigned char)(mode ?  ea_reg : 0),
-            .ea_mode_src = (mode ? am : Unknown),
-            .ea_reg_dst = (unsigned char)(mode ?  ea_reg : 0),
-            .ea_mode_dst = (mode ? am : Unknown),
-            .ea_dst_calc_skip = true,
+            .ea_reg_src = (unsigned char)(mode ?  ry : 0),
+            .ea_mode_src = (mode ? AddressRegisterIndirectPreDecMode : Unknown),
+            .ea_reg_dst = (unsigned char)(mode ?  rx : 0),
+            .ea_mode_dst = (mode ? AddressRegisterIndirectPreDecMode : Unknown),
         };
     }
 
@@ -2459,14 +2477,13 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
     }
 
 
-    if ((val >> 12) == 0xb &&
+    if (unsigned char opmode = (val >> 6) & 0x7; (opmode == 0x4 || opmode == 0x5 || opmode == 0x6) && (val >> 12) == 0xb &&
             (ea_mode != 0x1 && !(ea_mode == 0x7 && (ea_reg == 0x4 || ea_reg == 0x2 || ea_reg == 0x3)))){
         unsigned char reg = (val >> 9) & 0x7;
-        unsigned char opmode = (val >> 6) & 0x7;
         OperandSize opsz{};
         if (opmode == 0x4) opsz = BYTE;
         else if (opmode == 0x5) opsz = WORD;
-        else opmode = LONG;
+        else opsz = LONG;
            return {
             .i = EOR,
             .r_src = reg,
@@ -2960,10 +2977,10 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .ea_dst = (unsigned char)(val & 0x3f),
             .opsz = LONG,
             .i_sz = ((unsigned char)(2 + ea_i_sz(val & 0x3f, LONG))),
-            .src_type = OT_EA, // TODO: check
-            .ea_reg_src = ea_reg,
-            .ea_mode_src = am,
-            .ea_addr_src = true,
+            .dst_type = OT_EA, // TODO: check
+            .ea_reg_dst= ea_reg,
+            .ea_mode_dst = am,
+            .ea_addr_dst = true,
         };
     }
 
