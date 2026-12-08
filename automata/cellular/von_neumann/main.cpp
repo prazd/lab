@@ -92,6 +92,14 @@ struct Automata {
             bool is_spec_signal = (down == T11A || up == T13A || left == T10A || right == T12A);  
             bool is_norm_signal = (down == T01A || up == T03A || left == T00A || right == T02A);
             bool is_inactive_norm_signal = (down == T01 || up == T03 || left == T00 || right == T02);
+            auto is_active_confluent = [](State s){return (s == C01 || s == C11);};
+
+            // TODO: test
+            bool t_down_confluent_check = (is_active_confluent(right) || is_active_confluent(up) || is_active_confluent(left));
+            bool t_up_confluent_check = (is_active_confluent(down) || is_active_confluent(right) || is_active_confluent(left));
+            bool t_right_confluent_check = (is_active_confluent(down) || is_active_confluent(up) || is_active_confluent(left));
+            bool t_left_confluent_check = (is_active_confluent(down) || is_active_confluent(up) || is_active_confluent(right));
+    
  
             switch (current) {
                 case U:    return is_signal ? S : U;
@@ -106,31 +114,31 @@ struct Automata {
             }
             if (std::any_of(std::begin(transport_normal), std::end(transport_normal), [current](auto el){return el == current;})){
                 if (is_spec_signal) return U;
-                if (current == T03 && (up == C01    ||   up == C11)) return T03A;
-                if (current == T01 && (down == C01  || down == C11)) return T01A;
-                if (current == T00 && (left == C01  || left == C11)) return T00A;
-                if (current == T02 && (right == C01 || right == C11)) return T02A;
+                if (current == T03 && t_down_confluent_check) return T03A;
+                if (current == T01 && t_up_confluent_check) return T01A;
+                if (current == T00 && t_right_confluent_check) return T00A;
+                if (current == T02 && t_left_confluent_check) return T02A;
                 return is_norm_signal ? (State)(current + 4): (State)(current);
             } else if (std::any_of(std::begin(transport_normal_active), std::end(transport_normal_active), [current](auto el){return el == current;})){
                 if (is_spec_signal) return U;
-                if (current == T03A && (up == C01    ||   up == C11)) return T03A;
-                if (current == T01A && (down == C01  || down == C11)) return T01A;
-                if (current == T00A && (left == C01  || left == C11)) return T00A;
-                if (current == T02A && (right == C01 || right == C11)) return T02A;
+                if (current == T03A && t_down_confluent_check) return T03A;
+                if (current == T01A && t_up_confluent_check) return T01A;
+                if (current == T00A && t_right_confluent_check) return T00A;
+                if (current == T02A && t_left_confluent_check) return T02A;
                 return is_norm_signal ? (State)(current): (State)(current-4);
             } else if (std::any_of(std::begin(transport_special), std::end(transport_special), [current](auto el){return el == current;})){
                 if (is_norm_signal) return U;
-                if (current == T13 && (up == C01    ||   up == C11)) return  T13A;
-                if (current == T11 && (down == C01  || down == C11)) return  T11A;
-                if (current == T10 && (left == C01  || left == C11)) return  T10A;
-                if (current == T12 && (right == C01 || right == C11)) return T12A;
+                if (current == T13 && t_down_confluent_check) return  T13A;
+                if (current == T11 && t_up_confluent_check) return  T11A;
+                if (current == T10 && t_right_confluent_check) return  T10A;
+                if (current == T12 && t_left_confluent_check) return T12A;
                 return is_spec_signal ? (State)(current + 4): (State)(current);
             } else if (std::any_of(std::begin(transport_special_active), std::end(transport_special_active), [current](auto el){return el == current;})){
                 if (is_norm_signal) return U;
-                if (current == T13A && (up == C01    ||   up == C11)) return T13A;
-                if (current == T11A && (down == C01  || down == C11)) return T11A;
-                if (current == T10A && (left == C01  || left == C11)) return T10A;
-                if (current == T12A && (right == C01 || right == C11)) return T12A;
+                if (current == T13A && t_down_confluent_check) return T13A;
+                if (current == T11A && t_up_confluent_check) return T11A;
+                if (current == T10A && t_right_confluent_check) return T10A;
+                if (current == T12A && t_left_confluent_check) return T12A;
                 return is_spec_signal ? (State)(current): (State)(current-4);
             } else if (std::any_of(std::begin(confluent), std::end(confluent), [current](auto el){return el == current;})){
                 if (is_spec_signal) return U;
