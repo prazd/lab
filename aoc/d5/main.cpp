@@ -3,13 +3,18 @@
 #include <cmath>
 #include <cassert>
 #include <vector>
+#include <set>
+#include <algorithm>
+#include <numeric>
+
+#define LOGS 0
 
 struct FancyMicrowave {
     enum Command {Concat, Mul, Div, Replace, Oct, Bksp};
     size_t n = 0;
     constexpr size_t dec_count(size_t v){
         size_t res = 0;
-        while(v){v/=10;++res;}
+        do{v/=10;++res;} while (v);
         return res;
     }
     constexpr void exec(std::string_view sv){
@@ -55,16 +60,17 @@ struct FancyMicrowave {
                 std::from_chars(sv.data() + 1, sv.data() + (it - sv.begin()) - 1, a);
                 std::from_chars(sv.data() + ((it + 1) - sv.begin()), sv.data() + sv.size()-1, b);
                 size_t ac = std::pow(10, dec_count(a));
-                size_t bc = std::pow(10, dec_count(b));
                 size_t res = 0;
                 size_t c = 0;
                 size_t d = 0;
-                while(n){
-                    d = dec_count(res);
+                // TODO: check
+                do {
+                    d = res ? dec_count(res) : res;
                     c = n % ac;
-                    res += (c == a ? b : c) * std::pow(10, d);
-                    n/=ac;
-                }
+                    res += ((c == a) ? b : c) * std::pow(10, d);
+                    n/= ac;
+                } while(n);
+
                 n = res;
                 break;
             }
@@ -99,7 +105,7 @@ struct FancyMicrowave {
     }
 };
 
-consteval void tests(){
+void tests(){
     static_assert(FancyMicrowave{}.parse("[*999]") == FancyMicrowave::Mul); 
     static_assert(FancyMicrowave{}.parse("[222->223]") == FancyMicrowave::Replace); 
     static_assert(FancyMicrowave{}.parse("[oct]") == FancyMicrowave::Oct);
@@ -130,18 +136,45 @@ consteval void tests(){
     assert(fm.n == 211);
 }
 
-// TODO: finish tests
 int main(){
     tests();
-    auto r1 = FancyMicrowave::generate_indexes_cmds(1, 6);
-    auto r2 = FancyMicrowave::generate_indexes_cmds(2, 6);
-    auto r3 = FancyMicrowave::generate_indexes_cmds(3, 6);
-    std::vector<std::vector<size_t>> r{};
-    r.reserve(r1.size() + r2.size() + r3.size());
-    std::merge(r1.begin(), r1.end(), r2.begin(), r2.end(), std::back_inserter(r));
-    std::copy(r3.begin(), r3.end(), std::back_inserter(r));
-    for (const auto& v: r){
-        for (auto el: v) std::cout << el << ' ';
-        std::cout << '\n';
+#if 0
+    std::vector<std::string_view> cmds = {"[9]", "[*9]", "[/2]", "[1->9]", "[oct]", "[bksp]"};
+#else
+    std::vector<std::string_view> cmds = {"[oct]", "[1->9]", "[0->2]", "[3]", "[9]","[*9]", "[bksp]", "[/2]", "[*5]"};
+#endif    
+    auto sz = cmds.size();
+    auto r1 = FancyMicrowave::generate_indexes_cmds(1, sz);
+    auto r2 = FancyMicrowave::generate_indexes_cmds(2, sz);
+    auto r3 = FancyMicrowave::generate_indexes_cmds(3, sz);
+    std::vector<std::vector<size_t>> instructions_i{};
+    instructions_i.reserve(r1.size() + r2.size() + r3.size());
+
+    std::merge(r1.begin(), r1.end(), r2.begin(), r2.end(), std::back_inserter(instructions_i));
+    std::copy(r3.begin(), r3.end(), std::back_inserter(instructions_i));
+#if LOGS
+    std::cout << "SZ:" << instructions_i.size() << '\n';
+#endif
+    std::set<size_t> res{};
+    FancyMicrowave fm;
+    for (size_t ki = 0, e = instructions_i.size(); ki != e; ++ki){
+        fm.n = 0;
+#if LOGS
+        std::cout << "Ki:" << ki << ' ';
+#endif
+        for (auto i: instructions_i[ki]){
+            fm.exec(cmds[i]);
+#if LOGS
+            std::cout << cmds[i] << ' ';
+#endif
+        }
+#if LOGS
+        std::cout << " n:" << fm.n << '\n';
+#endif
+        res.insert(fm.n);
     }
+#if LOGS
+    for (auto el: res) std::cout << el << '\n';
+#endif
+    std::cout << "Res:" << std::accumulate(res.begin(), res.end(), 0) << '\n';
 }
