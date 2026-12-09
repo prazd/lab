@@ -12,6 +12,8 @@
 struct FancyMicrowave {
     enum Command {Concat, Mul, Div, Replace, Oct, Bksp};
     size_t n = 0;
+    bool is_limit = false;
+    size_t limit_dec = 0;
     constexpr size_t dec_count(size_t v){
         size_t res = 0;
         do{v/=10;++res;} while (v);
@@ -21,6 +23,7 @@ struct FancyMicrowave {
         auto cmd = parse(sv);
         switch(cmd){
             case Concat: {
+                if (is_limit && dec_count(n) == limit_dec) return;
                 size_t v = 0;
                 std::from_chars(sv.data() + 1, sv.data() + sv.size()-1, v);
                 n *= std::pow(10, dec_count(v));
@@ -34,6 +37,7 @@ struct FancyMicrowave {
                 break;
             }
             case Mul: {
+                if (is_limit && dec_count(n) == limit_dec) return;
                 size_t v = 0;
                 std::from_chars(sv.data() + 2, sv.data() + sv.size()-1, v);
                 n*=v;
@@ -51,6 +55,7 @@ struct FancyMicrowave {
                    d*=10;
                    n >>= 3;
                 }
+                if (is_limit && dec_count(res) >= limit_dec) return;
                 n = res;
                 break;
             }
@@ -70,7 +75,7 @@ struct FancyMicrowave {
                     res += ((c == a) ? b : c) * std::pow(10, d);
                     n/= ac;
                 } while(n);
-
+                if (is_limit && dec_count(res) >= limit_dec) return;
                 n = res;
                 break;
             }
@@ -91,6 +96,21 @@ struct FancyMicrowave {
             res.push_back(tmp);
         }
         return res;
+    }
+
+    static inline void generate_indexes_cmds_lazy(auto& vcmd, size_t n, size_t cmd_sz){
+        static size_t i = 0;
+        auto sz = std::pow(cmd_sz, n);
+        if (i != sz){
+            auto k = i;
+            for (size_t j = 0; j != n; ++j){
+                vcmd.push_back(k%cmd_sz);
+                k/=cmd_sz;
+            }
+            ++i;
+            return;
+        }
+        i = 0;
     }
 
     constexpr Command parse(std::string_view sv){
@@ -136,6 +156,71 @@ void tests(){
     assert(fm.n == 211);
 }
 
+auto generate_cmd_list(size_t n, size_t sz){
+    std::vector<std::vector<std::vector<size_t>>> res;
+    for (size_t i = 1; i<=n; ++i)
+        res.push_back(FancyMicrowave::generate_indexes_cmds(i, sz));
+    return res;
+}
+
+void get_cmd_list_lazy(auto& vcmd, size_t n, size_t sz){
+    static ssize_t i = 1;
+    if (i != n+1){
+        FancyMicrowave::generate_indexes_cmds_lazy(vcmd, i, sz);
+        if (vcmd.empty()) {
+            ++i;
+            std::cout << "I:" << i << '\n';
+            if (i != n + 1)
+                FancyMicrowave::generate_indexes_cmds_lazy(vcmd, i, sz);
+        }
+    }
+}
+
+
+auto exec_cmds(FancyMicrowave& fm, const auto& cmd_list, const auto& cmds){
+    std::set<size_t> res{};
+    for (const auto& cl: cmd_list){
+        for (size_t ki = 0, e = cl.size(); ki != e; ++ki){
+            fm.n = 0;
+    #if LOGS
+            std::cout << "Ki:" << ki << ' ';
+    #endif
+            for (auto i: cl[ki]){
+                fm.exec(cmds[i]);
+    #if LOGS
+                std::cout << cmds[i] << ' ';
+    #endif
+            }
+    #if LOGS
+            std::cout << " n:" << fm.n << '\n';
+    #endif
+            res.insert(fm.n);
+        }
+        }  
+    #if LOGS
+        for (auto el: res) std::cout << el << '\n';
+    #endif
+
+    return res;
+}
+
+auto exec_cmds_lazy(FancyMicrowave& fm, const auto& cmds, size_t cmd_sz){
+    std::set<size_t> res{};
+    std::vector<size_t> vcmd;
+    vcmd.reserve(cmd_sz);
+    while(1){
+        vcmd.clear();
+        get_cmd_list_lazy(vcmd, cmd_sz, cmds.size());
+        if (vcmd.empty()) break;
+        fm.n = 0;
+        for (auto i: vcmd) {
+            fm.exec(cmds[i]);
+        }
+        res.insert(fm.n);
+    }
+    return res;
+}
+
 int main(){
     tests();
 #if 0
@@ -143,38 +228,18 @@ int main(){
 #else
     std::vector<std::string_view> cmds = {"[oct]", "[1->9]", "[0->2]", "[3]", "[9]","[*9]", "[bksp]", "[/2]", "[*5]"};
 #endif    
-    auto sz = cmds.size();
-    auto r1 = FancyMicrowave::generate_indexes_cmds(1, sz);
-    auto r2 = FancyMicrowave::generate_indexes_cmds(2, sz);
-    auto r3 = FancyMicrowave::generate_indexes_cmds(3, sz);
-    std::vector<std::vector<size_t>> instructions_i{};
-    instructions_i.reserve(r1.size() + r2.size() + r3.size());
-
-    std::merge(r1.begin(), r1.end(), r2.begin(), r2.end(), std::back_inserter(instructions_i));
-    std::copy(r3.begin(), r3.end(), std::back_inserter(instructions_i));
-#if LOGS
-    std::cout << "SZ:" << instructions_i.size() << '\n';
-#endif
-    std::set<size_t> res{};
     FancyMicrowave fm;
-    for (size_t ki = 0, e = instructions_i.size(); ki != e; ++ki){
-        fm.n = 0;
-#if LOGS
-        std::cout << "Ki:" << ki << ' ';
-#endif
-        for (auto i: instructions_i[ki]){
-            fm.exec(cmds[i]);
-#if LOGS
-            std::cout << cmds[i] << ' ';
-#endif
-        }
-#if LOGS
-        std::cout << " n:" << fm.n << '\n';
-#endif
-        res.insert(fm.n);
-    }
-#if LOGS
-    for (auto el: res) std::cout << el << '\n';
-#endif
-    std::cout << "Res:" << std::accumulate(res.begin(), res.end(), 0) << '\n';
+    auto sz = cmds.size();
+
+    auto cmd_list = generate_cmd_list(3, sz);
+    std::cout << "SZ:" << cmd_list.size() << '\n';
+
+    auto res = exec_cmds(fm, cmd_list, cmds);
+    std::cout << "Res(1-3):"<< "sz:" << res.size() << " sum:" << std::accumulate(res.begin(), res.end(), 0) << '\n';
+
+    // TODO: debug
+    fm.is_limit = true;
+    fm.limit_dec = 4;
+    auto resl_all = exec_cmds_lazy(fm,  cmds, cmds.size());
+    std::cout << "Resl_all:"<< "sz:" << resl_all.size() << " sum:" << std::accumulate(resl_all.begin(), resl_all.end(), 0) << '\n';
 }
