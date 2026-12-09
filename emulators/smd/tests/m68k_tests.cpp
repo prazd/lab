@@ -11,6 +11,14 @@
 #define SINGLE_TEST 0
 
 using nj = nlohmann::json;
+void clear_mem(const nj& json, BUS& bus){
+    for (size_t i = 0, e = json["initial"]["ram"].size(); i != e; ++i)
+        bus.m68kmem[json["initial"]["ram"][i][0]] = 0;
+
+    for (size_t i = 0, e = json["final"]["ram"].size(); i != e; ++i){
+        bus.m68kmem[json["final"]["ram"][i][0]] = 0;
+    }
+}
 
 //https://github.com/SingleStepTests/m68000
 void set_initial(const nj& json, M68K& cpu, BUS& bus){
@@ -82,7 +90,7 @@ bool cmp_final(const nj& json, M68K& cpu, BUS& bus, auto& ss){
             ) continue;
 #endif
 
-            ss << "mem error:" << i << " current:" <<  (int)bus.m68kmem[json["final"]["ram"][i][0]] <<
+            ss << "mem error:" << i  << " addr:" << json["final"]["ram"][i][0] << " current:" << (int)bus.m68kmem[json["final"]["ram"][i][0]] <<
             " expected:" <<   json["final"]["ram"][i][1] << " src_type:" <<
             cpu.ot_str[cpu.di.src_type] << " dst_type:" << cpu.ot_str[cpu.di.dst_type] <<'\n';
             return false;
@@ -100,7 +108,7 @@ std::pair<bool, std::string> test_m68k_instruction(std::string_view path, M68K& 
     size_t sz = json.size();
     size_t exceptions_count = 0;
     std::unordered_set<M68K::Instruction> iset{};
-    for (size_t i = 0, e = sz; i != e; ++i){
+    for (size_t i = 0; i != sz; ++i){
         set_initial(json[i], cpu, bus);
         cpu.step(bus);
         iset.insert(cpu.di.i);
@@ -109,6 +117,36 @@ std::pair<bool, std::string> test_m68k_instruction(std::string_view path, M68K& 
             ss << "Failed:" << i << ' ' << cpu.instructions_str[cpu.di.i];
             return {false, ss.str()};
         }
+        clear_mem(json[i], bus);
+    }
+
+    ss << "OK " << " tests: " << sz << " skip: " << exceptions_count << " Instructions:";
+    for (auto el: iset)
+        ss << cpu.instructions_str[el] << ' ';
+    return {true, ss.str()};
+}
+
+
+
+std::pair<bool, std::string> test_m68k_instruction_list(std::string_view path, M68K& cpu, BUS& bus, const auto& indexes){
+    std::ifstream f(path);
+    if (!f.is_open()) {return {false, "read file error"};}
+    std::string raw_json_s;
+    nj json = nj::parse(f);
+    std::stringstream ss;
+    size_t sz = json.size();
+    size_t exceptions_count = 0;
+    std::unordered_set<M68K::Instruction> iset{};
+    for (auto i: indexes){
+        set_initial(json[i], cpu, bus);
+        cpu.step(bus);
+        iset.insert(cpu.di.i);
+        exceptions_count += cpu.was_exception;
+        if (auto is_ok = cmp_final(json[i], cpu, bus, ss); !is_ok){
+            ss << "Failed:" << i << ' ' << cpu.instructions_str[cpu.di.i];
+            return {false, ss.str()};
+        }
+        clear_mem(json[i], bus);
     }
 
     ss << "OK " << " tests: " << sz << " skip: " << exceptions_count << " Instructions:";
@@ -183,12 +221,16 @@ std::string_view t_str[] = {
     TD"SUB.b.json", TD"SUB.w.json", TD"SUB.l.json",
     TD"SUBA.w.json", TD"SUBA.l.json",
     TD"SUBX.b.json", TD"SUBX.w.json", TD"SUBX.l.json",
-         TD"ADD.b.json", TD"ADD.w.json", TD"ADD.l.json",
+    TD"ADD.b.json", TD"ADD.w.json", TD"ADD.l.json",
     TD"ADDA.w.json", TD"ADDA.l.json",
     TD"ADDX.b.json", TD"ADDX.w.json", TD"ADDX.l.json",
-         TD"PEA.json",
-         TD"UNLINK.json",
-         TD"EOR.b.json", TD"EOR.w.json", TD"EOR.l.json"
+    TD"PEA.json",
+    TD"UNLINK.json",
+    TD"EOR.b.json", TD"EOR.w.json", TD"EOR.l.json",
+    TD"MULU.json", TD"MULS.json",
+    TD"MOVE.b.json", TD"MOVE.w.json", TD"MOVE.l.json",
+    TD"MOVEP.w.json", TD"MOVEP.l.json"
+
 };
 
 #define GREEN_TC "\033[32m"
@@ -196,9 +238,7 @@ std::string_view t_str[] = {
 #define WHITE_TC  "\033[39m"
 
 
-// TODO: sr current:1049 expected:1024 Failed:435 NBCD
-// TODO: SUB.w.json sr current:42760 expected:42777 Failed:187 SUBI
-// TODO: sr current:9480 expected:9497 Failed:1 SUBX
+// TODO: mem error:8 addr:5585716 current:201 expected:0 src_type:OT_DREG dst_type:OT_EA Failed:250 MOVEP
 int main(){
 #if !SINGLE_TEST
     Tests tests;
@@ -219,7 +259,13 @@ int main(){
     M68K cpu;
     BUS bus;
     // TODO: finish
-    auto [_, res] = test_m68k_instruction("/Users/prazd/Desktop/dev/m68000/v1/EOR.l.json",cpu, bus);
+#if 1
+    auto [_, res] = test_m68k_instruction("/Users/prazd/Desktop/dev/m68000/v1/MOVEP.l.json",cpu, bus);
     std::cout << res;
+#else
+    auto [_, res] = test_m68k_instruction_list("/Users/prazd/Desktop/dev/m68000/v1/MULU.json",cpu, bus, std::array<int,1>{1});
+    std::cout << res;
+#endif
+
 #endif
 }

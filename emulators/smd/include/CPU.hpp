@@ -261,6 +261,11 @@ struct M68K {
         BRDAddressRegisterL,
         BRDAddressRegisterH,
 
+        BRDDataRegisterB0,
+        BRDDataRegisterB1,
+        BRDDataRegisterB2,
+        BRDDataRegisterB3,
+
         BRDDataRegisterByteL,
         BRDDataRegisterByteH,
 
@@ -438,6 +443,7 @@ struct M68K {
             case LEA:
             case MOVEQ:
             case MOVEA:
+            case MOVEP:
             case NOP:
             case LINK:
             case UNLK:
