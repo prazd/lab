@@ -6,6 +6,8 @@
 #include <set>
 #include <algorithm>
 #include <numeric>
+#include <fstream>
+#include <sstream>
 
 #define LOGS 0
 
@@ -14,7 +16,7 @@ struct FancyMicrowave {
     size_t n = 0;
     bool is_limit = false;
     size_t limit_dec = 0;
-    constexpr size_t dec_count(size_t v){
+    static constexpr size_t dec_count(size_t v){
         size_t res = 0;
         do{v/=10;++res;} while (v);
         return res;
@@ -23,24 +25,26 @@ struct FancyMicrowave {
         auto cmd = parse(sv);
         switch(cmd){
             case Concat: {
-                if (is_limit && dec_count(n) == limit_dec) return;
                 size_t v = 0;
                 std::from_chars(sv.data() + 1, sv.data() + sv.size()-1, v);
-                n *= std::pow(10, dec_count(v));
-                n += v;
+                auto res = n * std::pow(10, dec_count(v));
+                res += v;
+                if (is_limit && dec_count(res) > limit_dec) return;
+                n = res;
                 break;
             }
             case Div: {
                 size_t v = 0;
                 std::from_chars(sv.data() + 2, sv.data() + sv.size()-1, v);
-                n/=v;
+                if (v) n/=v;
                 break;
             }
             case Mul: {
-                if (is_limit && dec_count(n) == limit_dec) return;
                 size_t v = 0;
                 std::from_chars(sv.data() + 2, sv.data() + sv.size()-1, v);
-                n*=v;
+                auto res = n * v;
+                if (is_limit && dec_count(res) > limit_dec) return;
+                n=res;
                 break;
             }
             case Bksp: {
@@ -50,12 +54,13 @@ struct FancyMicrowave {
             case Oct: {
                 size_t res = 0;
                 size_t d = 1;
-                while(n){
-                   res += ((n & 0x7) * d);
+                auto v = n;
+                while(v){
+                   res += ((v & 0x7) * d);
                    d*=10;
-                   n >>= 3;
+                   v >>= 3;
                 }
-                if (is_limit && dec_count(res) >= limit_dec) return;
+                if (is_limit && dec_count(res) > limit_dec) return;
                 n = res;
                 break;
             }
@@ -68,14 +73,14 @@ struct FancyMicrowave {
                 size_t res = 0;
                 size_t c = 0;
                 size_t d = 0;
-                // TODO: check
+                auto v = n;
                 do {
                     d = res ? dec_count(res) : res;
-                    c = n % ac;
+                    c = v % ac;
                     res += ((c == a) ? b : c) * std::pow(10, d);
-                    n/= ac;
-                } while(n);
-                if (is_limit && dec_count(res) >= limit_dec) return;
+                    v/= ac;
+                } while(v);
+                if (is_limit && dec_count(res) > limit_dec) return;
                 n = res;
                 break;
             }
@@ -126,6 +131,11 @@ struct FancyMicrowave {
 };
 
 void tests(){
+    static_assert(FancyMicrowave::dec_count(2343) == 4);
+    static_assert(FancyMicrowave::dec_count(123) == 3);
+    static_assert(FancyMicrowave::dec_count(12) == 2);
+    static_assert(FancyMicrowave::dec_count(1) == 1);
+    static_assert(FancyMicrowave::dec_count(0) == 1);
     static_assert(FancyMicrowave{}.parse("[*999]") == FancyMicrowave::Mul); 
     static_assert(FancyMicrowave{}.parse("[222->223]") == FancyMicrowave::Replace); 
     static_assert(FancyMicrowave{}.parse("[oct]") == FancyMicrowave::Oct);
@@ -154,6 +164,7 @@ void tests(){
     assert(fm.n == 2111111);
     fm.exec("[111->1]");
     assert(fm.n == 211);
+
 }
 
 auto generate_cmd_list(size_t n, size_t sz){
@@ -204,7 +215,7 @@ auto exec_cmds(FancyMicrowave& fm, const auto& cmd_list, const auto& cmds){
     return res;
 }
 
-auto exec_cmds_lazy(FancyMicrowave& fm, const auto& cmds, size_t cmd_sz){
+auto exec_cmds_lazy(FancyMicrowave& fm, const auto& cmds, size_t cmd_sz, auto& ss){
     std::set<size_t> res{};
     std::vector<size_t> vcmd;
     vcmd.reserve(cmd_sz);
@@ -216,17 +227,28 @@ auto exec_cmds_lazy(FancyMicrowave& fm, const auto& cmds, size_t cmd_sz){
         for (auto i: vcmd) {
             fm.exec(cmds[i]);
         }
+        if (!res.contains(fm.n)){
+            for (auto i: vcmd)
+                ss << cmds[i] << ' ';
+            ss << " res:" << fm.n << '\n';
+        }
         res.insert(fm.n);
     }
     return res;
 }
 
+void save_res(auto& ss){
+    std::ofstream f("res.txt");
+    if (!f.is_open()) std::abort();
+    f << ss.rdbuf();
+}
+
 int main(){
     tests();
-#if 0
+#if 1
     std::vector<std::string_view> cmds = {"[9]", "[*9]", "[/2]", "[1->9]", "[oct]", "[bksp]"};
 #else
-    std::vector<std::string_view> cmds = {"[oct]", "[1->9]", "[0->2]", "[3]", "[9]","[*9]", "[bksp]", "[/2]", "[*5]"};
+    std::vector<std::string_view> cmds = {"[9]", "[bksp]", "[*9]", "[/2]", "[*5]", "[oct]", "[1->9]", "[0->2]", "[3]"};
 #endif    
     FancyMicrowave fm;
     auto sz = cmds.size();
@@ -236,10 +258,11 @@ int main(){
 
     auto res = exec_cmds(fm, cmd_list, cmds);
     std::cout << "Res(1-3):"<< "sz:" << res.size() << " sum:" << std::accumulate(res.begin(), res.end(), 0) << '\n';
-
-    // TODO: debug
+// TODO: debug
+    std::stringstream ss;
     fm.is_limit = true;
     fm.limit_dec = 4;
-    auto resl_all = exec_cmds_lazy(fm,  cmds, cmds.size());
+    auto resl_all = exec_cmds_lazy(fm,  cmds,  cmds.size(), ss);
     std::cout << "Resl_all:"<< "sz:" << resl_all.size() << " sum:" << std::accumulate(resl_all.begin(), resl_all.end(), 0) << '\n';
+    save_res(ss);
 }
