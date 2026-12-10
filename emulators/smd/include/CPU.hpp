@@ -16,7 +16,7 @@ struct M68K {
         CC_BRA=0x0, CC_BSR=0x1,
         CC_CC=0x4,CC_CS=0x5,CC_EQ=0x7,
         CC_GE=0xC,CC_GT=0xe,CC_HI=0x2,CC_LE=0xf,
-        CC_LS=0x3,CC_LT=0xd,CC_MI=0xa,CC_NE=0x6,CC_PL=0xb,CC_VC=0x8,CC_VS=0x9
+        CC_LS=0x3,CC_LT=0xd,CC_MI=0xb,CC_NE=0x6,CC_PL=0xa,CC_VC=0x8,CC_VS=0x9,
     };
     static constexpr unsigned char cond_code_list[] = {
             CC_CC,CC_CS,CC_EQ,
@@ -450,10 +450,8 @@ struct M68K {
             case DIVU:
             case DIVS:
             case TST:
-            case JMP:
             case RESET:
-            case MOVEM:
-            case JSR: {
+            case MOVEM:{
                 FILL_PREFETCH(is_back)
                 break;
             }
@@ -476,6 +474,8 @@ struct M68K {
             case RTE:
             case RTS:
             case ILLEGAL:
+            case JMP:
+            case JSR:
             case RTR: {
                 FILL_PREFETCH(is_back)
                 FILL_PREFETCH(is_back)
@@ -483,16 +483,18 @@ struct M68K {
             }
             case Bcc: {
                 FILL_PREFETCH(is_back)
-                if (!(!is_cond((ConditionCode) di.d1_b) && di.opsz == BYTE)){
+                if ((is_cond((ConditionCode)di.d1_b))){
                     FILL_PREFETCH(is_back)
                 }
                 break;
             }
             case DBcc: { // TODO: check <label>
+                FILL_PREFETCH(is_back)
                 if (!is_cond((ConditionCode) di.d1_b) && sign_extend_to_l((unsigned short) di.d_l) == -1)
                     iop_push_nops(3); // 4 this tick - false prefetch
-                FILL_PREFETCH(is_back)
-                FILL_PREFETCH(is_back) // TODO: update prefetch q (reset)
+                else if (!is_cond((ConditionCode) di.d1_b)){
+                    FILL_PREFETCH(is_back) // TODO: update prefetch q (reset)
+                }
                 break;
             }
 
@@ -681,6 +683,7 @@ struct M68K {
 
 
     inline void jump(unsigned addr){
+        if (is_bad_address(addr, false, false)) return;
         pc = addr;
         prefetch_q.clear();
     }

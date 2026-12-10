@@ -375,7 +375,8 @@ unsigned char M68K::calc_exec_cycles(const DecodedInfo& di) {
 
 
 void M68K::fill_ea(const DecodedInfo& di, bool is_src){
-    switch ((is_src ? di.ea_mode_src : di.ea_mode_dst)) {
+    auto mode = (is_src ? di.ea_mode_src : di.ea_mode_dst);
+    switch (mode) {
         case AddressRegisterIndirectMode:{
             iops_q.push_back({.iop = (is_src ?
                                       (di.ea_addr_src ? CalcEA_AREG_IndirectSrc_Addr : CalcEA_AREG_IndirectSrc) :
@@ -547,7 +548,7 @@ void M68K::handle_ea(InternalOp iop, M68K::DecodedInfo& di, BUS& bus) {
         }
         ready = true;
     }
-    if (di.i == JSR) pc = src_addr; // TODO: check
+//    if (di.i == JSR) pc = src_addr; // TODO: check
 //    if (prefetch_after_ea &&
 //    !(iop >= CalcEA_AbsoluteLongSrc && iop <= CalcEA_AbsoluteLongDst_Addr))
 //        fill_prefetch_req_front();
@@ -610,6 +611,8 @@ void M68K::tick(BUS& bus){
         } else if (di.dst_type == OT_AREG){
             operand_b_l = aregs[di.r_dst] & di.mask;
             di.ready_dst = true;
+        } else if (di.dst_type == OT_LABEL){
+            if (di.read_displacement) read_displacement();
         }
         fill_prefetch_before_exec(di);
         // EXEC
@@ -801,6 +804,8 @@ M68K::AddressMode M68K::to_address_mode(unsigned char val, bool mr){
 
 bool M68K::is_cond(M68K::ConditionCode cc) {
     switch (cc) {
+        case CC_BRA: return true;
+        case CC_BSR: return false;
         case CC_CC: return !get_sreg(Carry);
         case CC_CS: return get_sreg(Carry);
         case CC_VS: return get_sreg(Overflow);
@@ -1062,8 +1067,10 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
 
         case Bcc: {
             if (is_cond((ConditionCode)di.d1_b)){
-                if (di.opsz == BYTE) pc += sign_extend_to_l((unsigned char)(di.d_l));
-                else pc += sign_extend_to_l((unsigned short)(di.d_l));
+                if (di.opsz == BYTE)
+                    jump(opcode_pc + 2 + sign_extend_to_l((unsigned char)(di.d_l)));
+                else
+                    jump(opcode_pc + 2 + sign_extend_to_l((unsigned short)(di.d_l)));
             }
             break;
         }
@@ -1083,8 +1090,8 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
             break;
         }
         case BRA: {
-            if (di.opsz == BYTE) pc += sign_extend_to_l((unsigned char)(di.d_l));
-            else pc += sign_extend_to_l((unsigned short)(di.d_l));
+            if (di.opsz == BYTE) jump(opcode_pc + 2 + sign_extend_to_l((unsigned char)(di.d_l)));
+            else jump(opcode_pc + 2 + sign_extend_to_l((unsigned short)(di.d_l)));
             break;
         }
         case BSET: {
@@ -1095,10 +1102,9 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
         }
         case BSR: {
             SP-=4;
-            // TODO: PC to next instruction
-            fill_bus_write_req(SP, pc, LONG);
-            if (di.opsz == BYTE) pc += sign_extend_to_l((unsigned char)(di.d_l));
-            else pc += sign_extend_to_l((unsigned short)(di.d_l));
+            fill_bus_write_req(SP, opcode_pc + 2 + (di.opsz == BYTE ? 0 : di.opsz), LONG);
+            if (di.opsz == BYTE) jump(opcode_pc + 2 + sign_extend_to_l((unsigned char)(di.d_l)));
+            else  jump(opcode_pc + 2 +sign_extend_to_l((unsigned short)(di.d_l)));
             break;
         }
         case BTST: {
@@ -1175,11 +1181,13 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
             break;
         }
         case DBcc: {
-            // TODO: check
             if (!is_cond((ConditionCode)di.d1_b)){
-                --dregs[di.r_src];
-                pc += (sign_extend_to_l((unsigned short)dregs[di.r_src]) != -1) ?
-                      (sign_extend_to_l((unsigned short)di.d_l)) : 0;
+                // TODO: check
+                auto res = ((dregs[di.r_src]) & 0xffff)-1;
+                if (sign_extend_to_l((unsigned short)res) != -1)
+                    jump(opcode_pc + 2 + (sign_extend_to_l((unsigned short)di.d_l)));
+                dregs[di.r_src] &= 0xffff0000;
+                dregs[di.r_src] |= res;
             }
             break;
         }
@@ -1274,7 +1282,7 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
         }
         case JSR: {
             SP-=4;
-            fill_bus_write_req(SP, pc, LONG);
+            fill_bus_write_req(SP, opcode_pc + di.i_sz, LONG);
             jump(src_addr);
             break;
         }
@@ -1283,8 +1291,9 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
             break;
         }
         case LINK: {
+            auto a = aregs[di.r_dst];
             SP-=4;
-            fill_bus_write_req(SP, aregs[di.r_dst], LONG);
+            fill_bus_write_req(SP, a, LONG);
             aregs[di.r_dst] = SP;
             SP += sign_extend_to_l((unsigned short)di.d_l);
             break;
@@ -2161,7 +2170,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .i = Bcc,
             .d1_b = cond,
             .d_l = d8,
-            .opsz = (val & 0xff) ? BYTE : WORD,
+            .opsz = d8 ? BYTE : WORD,
             .read_displacement = !d8,
             .i_sz = (unsigned char)(2 + (!d8 ? 2 : 0)),
             .dst_type = OT_LABEL,
@@ -2659,6 +2668,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .i_sz = 4,
             .src_type = OT_IMM,
             .dst_type = OT_AREG,
+            .sreg_only = true,
         };
     }
 

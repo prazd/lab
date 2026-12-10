@@ -225,11 +225,14 @@ std::string_view t_str[] = {
     TD"ADDA.w.json", TD"ADDA.l.json",
     TD"ADDX.b.json", TD"ADDX.w.json", TD"ADDX.l.json",
     TD"PEA.json",
-    TD"UNLINK.json",
+    TD"UNLINK.json", TD"LINK.json",
     TD"EOR.b.json", TD"EOR.w.json", TD"EOR.l.json",
     TD"MULU.json", TD"MULS.json",
     TD"MOVE.b.json", TD"MOVE.w.json", TD"MOVE.l.json",
-    TD"MOVEP.w.json", TD"MOVEP.l.json"
+    TD"MOVEP.w.json", TD"MOVEP.l.json",
+    TD"JMP.json", TD"JSR.json",
+    TD"Bcc.json", TD"DBcc.json",
+    TD"BSR.json"
 
 };
 
@@ -239,6 +242,7 @@ std::string_view t_str[] = {
 
 
 // TODO: mem error:8 addr:5585716 current:201 expected:0 src_type:OT_DREG dst_type:OT_EA Failed:250 MOVEP
+// TODO: mem error:11 addr:11802741 current:101 expected:0 src_type:OT_EA dst_type:OT_EA Failed:511 MOVE
 int main(){
 #if !SINGLE_TEST
     Tests tests;
@@ -260,10 +264,10 @@ int main(){
     BUS bus;
     // TODO: finish
 #if 1
-    auto [_, res] = test_m68k_instruction("/Users/prazd/Desktop/dev/m68000/v1/MOVEP.l.json",cpu, bus);
+    auto [_, res] = test_m68k_instruction("/Users/prazd/Desktop/dev/m68000/v1/BSR.json",cpu, bus);
     std::cout << res;
 #else
-    auto [_, res] = test_m68k_instruction_list("/Users/prazd/Desktop/dev/m68000/v1/MULU.json",cpu, bus, std::array<int,1>{1});
+    auto [_, res] = test_m68k_instruction_list("/Users/prazd/Desktop/dev/m68000/v1/DBcc.json",cpu, bus, std::array<int,1>{10});
     std::cout << res;
 #endif
 
