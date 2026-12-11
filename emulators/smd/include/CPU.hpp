@@ -400,7 +400,8 @@ struct M68K {
         unsigned mask{};
         bool l_dst = false;
 
-        bool read_displacement{};
+        bool read_imm{};
+        OperandSize imm_sz{};
         bool read_displacement_by_value{};
         bool read_predec_args{}; // todo: check
         bool read_postinc_args{}; // todo: check
@@ -472,7 +473,6 @@ struct M68K {
             case BSR:
             case MOVEtoCCR: // TODO: check
             case RTE:
-            case RTS:
             case ILLEGAL:
             case JMP:
             case JSR:
@@ -518,6 +518,11 @@ struct M68K {
                 FILL_PREFETCH(is_back)
                 break;
             }
+            case RTS:{
+                iops_q.push_back({.iop = InstNextPrefetch});
+                iops_q.push_back({.iop = InstNextPrefetch});
+                break;
+            }
         }
     }
 
@@ -536,12 +541,12 @@ struct M68K {
     };
 
     inline void read_displacement() {
-        // TODO: check
+        auto sz = di.imm_sz == Unsized ? di.opsz : di.imm_sz;
         iops_q.push_back({.iop = InstNextPrefetch});
         di.d_l = read_prefetch_q();
-        if (di.opsz == BYTE){
+        if (sz == BYTE){
             di.d_l &= 0xff;
-        } else if (di.opsz == LONG){
+        } else if (sz == LONG){
             di.read_dl_h = true;
             iops_q.push_back({.iop = InstNextPrefetch});
         }
@@ -620,9 +625,12 @@ struct M68K {
 
     inline void update_mask_n_sign_bit(){
         switch (opsz) {
-            case BYTE: di.sign_bit = 0x80; di.mask = 0x000000ff; break;
-            case WORD: di.sign_bit = 0x8000; di.mask = 0x0000ffff; break;
-            case LONG: di.sign_bit = 0x80000000; di.mask = 0xffffffff; break;
+            case BYTE: di.sign_bit = constants::BYTE_SIGN_BIT;
+                       di.mask = constants::BYTE_MASK; break;
+            case WORD: di.sign_bit = constants::WORD_SIGN_BIT;
+                       di.mask = constants::WORD_MASK; break;
+            case LONG: di.sign_bit = constants::LONG_SIGN_BIT;
+                       di.mask = constants::LONG_MASK; break;
         }
     };
 

@@ -205,6 +205,7 @@ std::string_view t_str[] = {
     TD"TST.b.json", TD"TST.w.json", TD"TST.l.json",
     TD"TAS.json",
     TD"CMP.b.json", TD"CMP.w.json", TD"CMP.l.json", //
+    TD"CMPA.w.json", TD"CMPA.l.json",
     TD"ROL.b.json", TD"ROL.w.json", TD"ROL.l.json",
     TD"ROR.b.json", TD"ROR.w.json", TD"ROR.l.json",
     TD"ASL.b.json", TD"ASL.w.json", TD"ASL.l.json",
@@ -232,8 +233,11 @@ std::string_view t_str[] = {
     TD"MOVEP.w.json", TD"MOVEP.l.json",
     TD"JMP.json", TD"JSR.json",
     TD"Bcc.json", TD"DBcc.json",
-    TD"BSR.json"
-
+    TD"BSR.json",
+    TD"RTS.json",
+    TD"BCHG.json", TD"BCLR.json", TD"BSET.json",
+    TD"EXG.json",
+    TD"EXT.w.json", TD"EXT.l.json"
 };
 
 #define GREEN_TC "\033[32m"
@@ -264,10 +268,10 @@ int main(){
     BUS bus;
     // TODO: finish
 #if 1
-    auto [_, res] = test_m68k_instruction("/Users/prazd/Desktop/dev/m68000/v1/BSR.json",cpu, bus);
+    auto [_, res] = test_m68k_instruction("/Users/prazd/Desktop/dev/m68000/v1/EXT.l.json",cpu, bus);
     std::cout << res;
 #else
-    auto [_, res] = test_m68k_instruction_list("/Users/prazd/Desktop/dev/m68000/v1/DBcc.json",cpu, bus, std::array<int,1>{10});
+    auto [_, res] = test_m68k_instruction_list("/Users/prazd/Desktop/dev/m68000/v1/BCHG.json",cpu, bus, std::array<int,1>{219});
     std::cout << res;
 #endif
 

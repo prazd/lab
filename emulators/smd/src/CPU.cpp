@@ -500,7 +500,7 @@ void M68K::handle_ea(InternalOp iop, M68K::DecodedInfo& di, BUS& bus) {
         if(!((exception && !is_src) && di.i != CMPI)) aregs[reg] += (reg == 7 ? di.opsz != LONG ? 2 : 4 : di.opsz);
         ready = true;
     } else if (iop >= CalcEA_AREG_PreDecSrc && iop <= CalcEA_AREG_PreDecDst_Addr) {
-        addr = aregs[reg] -= (reg == 7 ? di.opsz != LONG ? 2 : 4 : di.opsz);
+        addr = aregs[reg] -= (reg == 7 ? (di.opsz != LONG ? 2 : 4) : di.opsz);
         if (!calc_skip) iops_q.push_front({.iop = INOP});
         if (!is_addr) instant_bus_read_req(addr, brd_op, di.opsz, bus);
         else op = addr;
@@ -580,7 +580,7 @@ void M68K::tick(BUS& bus){
                  fill_ea(di,true);
              }
         } else if (di.src_type == OT_IMM) {
-            if (di.read_displacement) read_displacement();
+            if (di.read_imm) read_displacement();
             else if (di.read_displacement_by_value) read_displacement_by_value();
 //            if (di.read_prefetch) di.prefetched = read_prefetch_q(); // TODO: check
         } else if (di.src_type == OT_DREG){
@@ -612,7 +612,7 @@ void M68K::tick(BUS& bus){
             operand_b_l = aregs[di.r_dst] & di.mask;
             di.ready_dst = true;
         } else if (di.dst_type == OT_LABEL){
-            if (di.read_displacement) read_displacement();
+            if (di.read_imm) read_displacement();
         }
         fill_prefetch_before_exec(di);
         // EXEC
@@ -629,7 +629,10 @@ void M68K::tick(BUS& bus){
             break;
         }
         case BusReadReq: {
-            // TODO: check bus_mode
+            if (is_bad_address(iopv.address, true, true)){ // TODO: check
+                iops_q.pop_front();
+                break;
+            }
             bus.m68k_r_req(iopv.address, iopv.bus_mode);
             iops_q.pop_front();
             break;
@@ -757,7 +760,8 @@ void M68K::tick(BUS& bus){
                 instant_bus_write_req( dst_addr, dst_value, di.opsz, bus);
                 fill_prefetch_after_exec<true>(di);
             } else {
-                fill_prefetch_after_exec<false>(di);
+                if (di.i == RTS) fill_prefetch_after_exec<true>(di);
+                else fill_prefetch_after_exec<false>(di);
             }
             break;
         }
@@ -1076,30 +1080,35 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
         }
 
         case BCHG: {
-            auto n = di.opmode ? dregs[di.r_src] & 0x1f : (di.d_l & 0x7);
-            set_sreg(Zero,  !(operand_a_l & (1 << n)));
-            dst_value = operand_a_l ^ (1 << n);
+            auto arg = (di.src_type == OT_IMM ? di.d_l : operand_a_l);
+            arg &= (di.ea_mode_dst == DataRegisterDirectMode ? 0x1f : 0x7);
+            set_sreg(Zero,  !(operand_b_l & (1 << arg)));
+            dst_value = operand_b_l ^ (1 << arg);
             break;
         }
 
         case BCLR: {
-            // TODO: check
-            auto n = di.opmode ? dregs[di.r_src] & 0x1f : (di.d_l & 0x7);
-            set_sreg(Zero,  !(operand_a_l & (1 << n)));
-            dst_value = operand_a_l & (~(1 << n));
+            auto arg = (di.src_type == OT_IMM ? di.d_l : operand_a_l);
+            arg &= (di.ea_mode_dst == DataRegisterDirectMode ? 0x1f : 0x7);
+            set_sreg(Zero,  !(operand_b_l & (1 << arg)));
+            dst_value = operand_b_l & (~(1 << arg));
             break;
         }
+
+        case BSET: {
+            auto arg = (di.src_type == OT_IMM ? di.d_l : operand_a_l);
+            arg &= (di.ea_mode_dst == DataRegisterDirectMode ? 0x1f : 0x7);
+            set_sreg(Zero,  !(operand_b_l & (1 << arg)));
+            dst_value = operand_b_l | ((1 << arg));
+            break;
+        }
+
         case BRA: {
             if (di.opsz == BYTE) jump(opcode_pc + 2 + sign_extend_to_l((unsigned char)(di.d_l)));
             else jump(opcode_pc + 2 + sign_extend_to_l((unsigned short)(di.d_l)));
             break;
         }
-        case BSET: {
-            auto n = di.opmode ? dregs[di.r_src] & 0x1f : (di.d_l & 0x7);
-            set_sreg(Zero,  !(operand_a_l & (1 << n)));
-            dst_value = operand_a_l | ((1 << n));
-            break;
-        }
+
         case BSR: {
             SP-=4;
             fill_bus_write_req(SP, opcode_pc + 2 + (di.opsz == BYTE ? 0 : di.opsz), LONG);
@@ -1147,12 +1156,15 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
         }
 
         case CMPA: {
-            auto res = di.opsz ? ((aregs[di.r_src] & di.mask) - (operand_a_l & di.mask)) :
-                       sign_extend_to_l((unsigned short)(aregs[di.r_src] & di.mask)) - sign_extend_to_l((unsigned short)(operand_a_l & di.mask));
-            set_sreg(Carry,  (operand_a_l & di.mask) > (aregs[di.r_src] & di.mask));
-            set_sreg(Negative, res & di.sign_bit);
-            set_sreg(Zero,      (res & di.mask) == 0);
-            set_sreg(Overflow, ((aregs[di.r_src] & di.sign_bit) != (operand_a_l & di.sign_bit)) && ((res & di.sign_bit) != (aregs[di.r_src] & di.sign_bit)));
+            auto a = di.opsz == LONG ? (operand_a_l & di.mask) : sign_extend_to_l((unsigned short)(operand_a_l & di.mask));
+            auto b = aregs[di.r_dst];
+            long res = b - a;
+            set_sreg(Carry,  a > b);
+            set_sreg(Negative, res & constants::LONG_SIGN_BIT);
+            set_sreg(Zero,      (res & constants::LONG_MASK) == 0);
+            set_sreg(Overflow,
+                     ((b & constants::LONG_SIGN_BIT) != (a & constants::LONG_SIGN_BIT)) &&
+                     ((res & constants::LONG_SIGN_BIT) != (b & constants::LONG_SIGN_BIT)));
             break;
         }
         case CMPI: {
@@ -1251,18 +1263,15 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
         case EXG: {
             if (di.opmode == 0x8)      std::swap(dregs[di.r_dst], dregs[di.r_src]);
             else if (di.opmode == 0x9) std::swap(aregs[di.r_dst], aregs[di.r_src]);
-            else std::swap(dregs[di.r_dst], aregs[di.r_src]); // TODO: check
+            else std::swap(dregs[di.r_dst], aregs[di.r_src]);
             break;
         }
         case EXT: {
-            // TODO: check
             unsigned res{};
             if (di.opmode == 0x2){
-                res = (sign_extend_to_l((unsigned char)dregs[di.r_dst]) & 0xffff);
-            } else if (di.opmode == 0x3){
-                res = sign_extend_to_l((unsigned short)dregs[di.r_dst]);
+                res = (sign_extend_to_l((unsigned char)(dregs[di.r_dst] & 0xff))) & 0xffff;
             } else {
-                res = sign_extend_to_l((unsigned char)dregs[di.r_dst]);
+                res = sign_extend_to_l((unsigned short)(dregs[di.r_dst] & 0xffff));
             }
             set_sreg(Carry,   0);
             set_sreg(Overflow,  0);
@@ -2024,7 +2033,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
                 .i = ADDI,
                 .ea_dst = (unsigned char)(val & 0x3f),
                 .opsz = opsz,
-                .read_displacement = true,
+                .read_imm = true,
                 .i_sz = (unsigned char)(2 + ea_i_sz( val & 0x3f, opsz) + (1 << sz)),
                 .src_type = OT_IMM,
                 .dst_type = OT_EA,
@@ -2112,7 +2121,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .d1_b = sz,
             .ea_dst = (unsigned char)(val & 0x3f),
             .opsz = opsz,
-            .read_displacement = true,
+            .read_imm = true,
             .i_sz = (unsigned char)(2 + ea_i_sz( val & 0x3f, opsz) + ((opsz == LONG) ? opsz : 2)),
             .src_type = OT_IMM,
             .dst_type = OT_EA,
@@ -2125,7 +2134,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
         return {
             .i = ANDItoCCR,
             .opsz = BYTE,
-            .read_displacement = true,
+            .read_imm = true,
             .i_sz = 4,
             .src_type = OT_IMM,
             .dst_type = OT_CCR,
@@ -2171,7 +2180,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .d1_b = cond,
             .d_l = d8,
             .opsz = d8 ? BYTE : WORD,
-            .read_displacement = !d8,
+            .read_imm = !d8,
             .i_sz = (unsigned char)(2 + (!d8 ? 2 : 0)),
             .dst_type = OT_LABEL,
         };
@@ -2183,8 +2192,9 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .i = BCHG,
             .ea_dst = (unsigned char)(val & 0x3f),
             .opmode = 0,
-            .opsz = BYTE,
-            .read_displacement = true,
+            .opsz = (am == DataRegisterDirectMode ? LONG : BYTE),
+            .read_imm = true,
+            .imm_sz = BYTE,
             .i_sz = (unsigned char)(2 + ea_i_sz(val & 0x3f, BYTE) + 2),
             .src_type = OT_IMM,
             .dst_type = OT_EA,
@@ -2201,7 +2211,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .r_src = reg,
             .ea_dst = (unsigned char)(val & 0x3f),
             .opmode = 1,
-            .opsz = LONG, // TODO: check
+            .opsz = (am == DataRegisterDirectMode ? LONG : BYTE),
             .i_sz = (unsigned char)(2 + ea_i_sz(val & 0x3f, LONG)),
             .src_type = OT_DREG,
             .dst_type = OT_EA,
@@ -2219,7 +2229,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .r_src = reg,
             .ea_dst = (unsigned char)(val & 0x3f),
             .opmode = 1,
-            .opsz = LONG,
+            .opsz = (am == DataRegisterDirectMode ? LONG : BYTE),
             .i_sz = (unsigned char)(2 + ea_i_sz(val & 0x3f, LONG)),
             .src_type = OT_DREG,
             .dst_type = OT_EA,
@@ -2234,8 +2244,9 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .i = BCLR,
             .ea_dst = (unsigned char)(val & 0x3f),
             .opmode = 0,
-            .opsz = BYTE, // TODO: check
-            .read_displacement = true,
+            .opsz = (am == DataRegisterDirectMode ? LONG : BYTE),
+            .read_imm = true,
+            .imm_sz = BYTE,
             .i_sz = (unsigned char)(2 + ea_i_sz(val & 0x3f, BYTE) + 2),
             .src_type = OT_IMM,
             .dst_type = OT_EA,
@@ -2257,7 +2268,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .i = BRA,
             .d_l = displacement,
             .opsz = opsz,
-            .read_displacement = !displacement,
+            .read_imm = !displacement,
             .i_sz = (unsigned char)(2 + (opsz == BYTE ? 0 : opsz)),
             .dst_type = OT_LABEL,
         };
@@ -2272,7 +2283,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .r_src = reg,
             .ea_dst = (unsigned char)(val & 0x3f),
             .opmode = 1,
-            .opsz = LONG,
+            .opsz = (am == DataRegisterDirectMode ? LONG : BYTE),
             .i_sz = (unsigned char)(2 + ea_i_sz(val & 0x3f, LONG)),
             .src_type = OT_DREG,
             .dst_type = OT_EA,
@@ -2287,9 +2298,10 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
         return {
             .i = BSET,
             .ea_dst = (unsigned char)(val & 0x3f),
-            .opsz = BYTE,
+            .opsz = (am == DataRegisterDirectMode ? LONG : BYTE),
             .opmode = 0,
-            .read_displacement = true,
+            .read_imm = true,
+            .imm_sz = BYTE,
             .i_sz = (unsigned char)(2 + ea_i_sz(val & 0x3f, BYTE) + 2),
             .src_type = OT_IMM,
             .dst_type = OT_EA,
@@ -2311,7 +2323,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .i = BSR,
             .d_l = displacement,
             .opsz = opsz,
-            .read_displacement = opsz != BYTE,
+            .read_imm = opsz != BYTE,
             .i_sz = (unsigned char)(2 + (opsz == BYTE ? 0 : opsz)),
             .dst_type = OT_LABEL,
         };
@@ -2339,7 +2351,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
         return {
             .i = BTST,
             .ea_dst = (unsigned char)(val & 0x3f),
-            .read_displacement = true,
+            .read_imm = true,
             .opmode = 0,
             .opsz = BYTE,
             .i_sz = (unsigned char)(2 + ea_i_sz(val & 0x3f, BYTE) + 2),
@@ -2431,7 +2443,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .d1_b = sz,
             .opsz = opsz,
             .ea_dst = (unsigned char)(val & 0x3f),
-            .read_displacement = true,
+            .read_imm = true,
             .i_sz = (unsigned char)(2 + ea_i_sz(val & 0x3f, opsz) + (opsz == LONG ? 4 : 2)),
             .src_type = OT_IMM,
             .dst_type = OT_EA,
@@ -2473,7 +2485,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .r_src = reg,
             .d1_b = cond,
             .opsz = WORD,
-            .read_displacement = true,
+            .read_imm = true,
             .i_sz = 4,
             .src_type = OT_DREG,
             .dst_type = OT_LABEL,
@@ -2541,7 +2553,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .d1_b = sz,
             .opsz = opsz,
             .ea_dst = (unsigned char)(val & 0x3f),
-            .read_displacement = true,
+            .read_imm = true,
             .i_sz = ((unsigned char)(2 + ea_i_sz(val & 0x3f, opsz) + (opsz == LONG ? 4 : 2))),
             .src_type = OT_IMM,
             .dst_type = OT_EA,
@@ -2554,7 +2566,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
         return {
             .i = EORItoCCR,
             .opsz = BYTE,
-            .read_displacement = true,
+            .read_imm = true,
             .i_sz = 4,
             .src_type = OT_IMM,
             .dst_type = OT_CCR,
@@ -2588,6 +2600,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .i_sz = 2,
             .src_type = src,
             .dst_type = dst,
+            .sreg_only = true,
         };
     }
 
@@ -2598,6 +2611,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .i = EXT,
             .r_dst = reg,
             .opmode = opmode,
+            .opsz = opmode == 0x2 ? WORD : LONG,
             .i_sz = 2,
             .dst_type = OT_DREG, // TODO: check
         };
@@ -2662,7 +2676,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
         return {
             .i = LINK,
             .r_dst = reg,
-            .read_displacement = true,
+            .read_imm = true,
             .opsz = WORD,
             // TODO: check
             .i_sz = 4,
@@ -2984,7 +2998,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .i = ORI,
             .ea_dst = (unsigned char)(val & 0x3f),
             .opsz = opsz,
-            .read_displacement = true,
+            .read_imm = true,
             .i_sz = ((unsigned char)(2 + ea_i_sz(val & 0x3f, opsz) + (opsz == LONG ? 4 : 2))),
             .src_type = OT_IMM,
             .dst_type = OT_EA,
@@ -2996,7 +3010,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
     if (!(val >> 8)) {
         return {
             .i = ORItoCCR,
-            .read_displacement = true,
+            .read_imm = true,
             .opsz = BYTE,
             .i_sz = 4,
             .src_type = OT_IMM,
@@ -3201,7 +3215,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .i = SUBI,
             .ea_dst = (unsigned char)(val & 0x3f),
             .opsz = opsz,
-            .read_displacement = true,
+            .read_imm = true,
             .i_sz = ((unsigned char)(2 + ea_i_sz(val & 0x3f, opsz) + (opsz == LONG ? 4 : 2))),
             .src_type = OT_IMM,
             .dst_type = OT_EA,
@@ -3325,7 +3339,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
         return {
             .i = ANDItoSR,
             .opsz = WORD,
-            .read_displacement = true,
+            .read_imm = true,
             .i_sz = 4,
             .src_type = OT_IMM,
             .dst_type = OT_SR,
@@ -3336,7 +3350,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
         return {
             .i = EORItoSR,
             .opsz = WORD,
-            .read_displacement = true,
+            .read_imm = true,
             .i_sz = 4,
             .src_type = OT_IMM,
             .dst_type = OT_SR,
@@ -3373,7 +3387,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
     if (val == 0x7c)  return  {
         .i = ORItoSR,
         .opsz = WORD,
-        .read_displacement = true,
+        .read_imm = true,
         .i_sz = 4,
         .src_type = OT_IMM,
         .dst_type = OT_SR,
@@ -3406,7 +3420,7 @@ std::pair<SmallString<128>, size_t> M68K::read_operand(const M68K::DecodedInfo& 
     SmallString<128> res{};
     size_t step = 0;
     if (ot == OT_IMM) {
-        if (di.read_displacement){
+        if (di.read_imm){
             auto imm = read_mem(di.opsz == LONG ? LONG : WORD, mem);
             if (di.opsz == BYTE) imm &= 0xff;
             if (imm < 128)
