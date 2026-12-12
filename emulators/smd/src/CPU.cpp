@@ -734,7 +734,8 @@ void M68K::tick(BUS& bus){
                     }
 
                     case BRD_SREG:{
-                        sreg = bus.m68k_get();
+                        sreg &= 0xffe0;
+                        sreg |= bus.m68k_get() & 0x1f;
                         break;
                     }
                 }
@@ -760,7 +761,7 @@ void M68K::tick(BUS& bus){
                 instant_bus_write_req( dst_addr, dst_value, di.opsz, bus);
                 fill_prefetch_after_exec<true>(di);
             } else {
-                if (di.i == RTS) fill_prefetch_after_exec<true>(di);
+                if (di.i == RTS || di.i == RTR) fill_prefetch_after_exec<true>(di);
                 else fill_prefetch_after_exec<false>(di);
             }
             break;
@@ -1296,7 +1297,7 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
             break;
         }
         case LEA: {
-            aregs[di.r_dst] = operand_a_l; // TODO: check
+            dst_value = operand_a_l;
             break;
         }
         case LINK: {
@@ -3096,6 +3097,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
         return {
             .i = RTR,
             .i_sz = 2,
+            .sreg_only = true,
         };
     }
 

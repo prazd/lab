@@ -6,6 +6,7 @@
 #include <thread>
 #include <vector>
 #include <sstream>
+#include <algorithm>
 #include <unordered_set>
 
 #define SINGLE_TEST 0
@@ -234,20 +235,48 @@ std::string_view t_str[] = {
     TD"JMP.json", TD"JSR.json",
     TD"Bcc.json", TD"DBcc.json",
     TD"BSR.json",
-    TD"RTS.json",
+    TD"RTS.json", TD"RTR.json",
     TD"BCHG.json", TD"BCLR.json", TD"BSET.json",
     TD"EXG.json",
-    TD"EXT.w.json", TD"EXT.l.json"
+    TD"EXT.w.json", TD"EXT.l.json",
+          TD"LEA.json"
 };
 
 #define GREEN_TC "\033[32m"
 #define RED_TC "\033[31m"
 #define WHITE_TC  "\033[39m"
 
+auto diff(const auto& v1, const auto& v2){
+    std::vector<std::string> res;
+    if (v1.empty()) {
+        for (const auto& el: v2) res.emplace_back(std::string(el));
+        return res;
+    }
+    for (const auto& el: v1){
+        if (!std::any_of(std::begin(v2), std::end(v2), [el](auto a){return a == el;}))
+            res.push_back(el);
+    }
+    return res;
+}
+
+auto file_list(std::string_view sv){
+    std::vector<std::string> res;
+    auto path = std::filesystem::path(sv);
+    for (const auto& e: std::filesystem::directory_iterator(path))
+        res.push_back(e.path().string());
+    return res;
+}
 
 // TODO: mem error:8 addr:5585716 current:201 expected:0 src_type:OT_DREG dst_type:OT_EA Failed:250 MOVEP
 // TODO: mem error:11 addr:11802741 current:101 expected:0 src_type:OT_EA dst_type:OT_EA Failed:511 MOVE
 int main(){
+#if 0
+    auto fl = file_list("/Users/prazd/Desktop/dev/m68000/v1/");
+    auto d = diff(fl, t_str);
+    for (auto el: d) std::cout << el << '\n';
+    return 0;
+#endif
+
 #if !SINGLE_TEST
     Tests tests;
     for (size_t i = 0, e = std::size(t_str); i != e;++i)
@@ -268,10 +297,10 @@ int main(){
     BUS bus;
     // TODO: finish
 #if 1
-    auto [_, res] = test_m68k_instruction("/Users/prazd/Desktop/dev/m68000/v1/EXT.l.json",cpu, bus);
+    auto [_, res] = test_m68k_instruction("/Users/prazd/Desktop/dev/m68000/v1/LEA.json",cpu, bus);
     std::cout << res;
 #else
-    auto [_, res] = test_m68k_instruction_list("/Users/prazd/Desktop/dev/m68000/v1/BCHG.json",cpu, bus, std::array<int,1>{219});
+    auto [_, res] = test_m68k_instruction_list("/Users/prazd/Desktop/dev/m68000/v1/RTR.json",cpu, bus, std::array<int,1>{1});
     std::cout << res;
 #endif
 

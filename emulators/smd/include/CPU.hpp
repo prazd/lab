@@ -475,8 +475,7 @@ struct M68K {
             case RTE:
             case ILLEGAL:
             case JMP:
-            case JSR:
-            case RTR: {
+            case JSR:{
                 FILL_PREFETCH(is_back)
                 FILL_PREFETCH(is_back)
                 break;
@@ -518,6 +517,7 @@ struct M68K {
                 FILL_PREFETCH(is_back)
                 break;
             }
+            case RTR:
             case RTS:{
                 iops_q.push_back({.iop = InstNextPrefetch});
                 iops_q.push_back({.iop = InstNextPrefetch});
