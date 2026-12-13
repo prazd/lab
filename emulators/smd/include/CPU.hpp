@@ -80,6 +80,7 @@ struct M68K {
     OperandSize opsz = BYTE;
     size_t exec_cycles = 0;
     unsigned opcode_pc = 0;
+    unsigned d_offset = 0;
 
     bool exception = false;
     bool was_exception = false; // for tests
@@ -256,6 +257,8 @@ struct M68K {
 
         BRDPrefetchQ,
         // TODO: check L/H
+        BRDDataRegisterL_SE,
+        BRDAddressRegisterL_SE,
         BRDDataRegisterL,
         BRDDataRegisterH,
         BRDAddressRegisterL,
@@ -414,6 +417,7 @@ struct M68K {
         unsigned char ea_reg_dst{};
         AddressMode ea_mode_dst{};
         bool sreg_only = false;
+        unsigned d16offset = 0;
 
         bool unknown = false;
 
@@ -451,8 +455,7 @@ struct M68K {
             case DIVU:
             case DIVS:
             case TST:
-            case RESET:
-            case MOVEM:{
+            case RESET:{
                 FILL_PREFETCH(is_back)
                 break;
             }

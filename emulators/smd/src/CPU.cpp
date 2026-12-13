@@ -517,13 +517,13 @@ void M68K::handle_ea(InternalOp iop, M68K::DecodedInfo& di, BUS& bus) {
         else op = addr;
         di.ready_src = true;
     } else if (iop >= CalcEA_PC_IndirectDispModeSrc && iop <= CalcEA_PC_IndirectDispModeDst_Addr) {
-        addr = (opcode_pc + 2) + sign_extend_to_l(read_prefetch_q());
+        addr = (d_offset) + sign_extend_to_l(read_prefetch_q());
         fill_prefetch_req_front();
         if (!is_addr) instant_bus_read_req(addr, brd_op, di.opsz, bus);
         else op = addr;
         di.ready_src = true;
     } else if (iop >= CalcEA_PC_IndirectIndexModeSrc && iop <= CalcEA_PC_IndirectIndexModeDst_Addr) {
-        addr = (opcode_pc + 2) + calc_xn();
+        addr = (d_offset) + calc_xn();
         if (!calc_skip) iops_q.push_front({.iop = INOP}); // calc time
         fill_prefetch_req_front();
         if (!is_addr) instant_bus_read_req(addr, brd_op, di.opsz, bus);
@@ -565,9 +565,11 @@ void M68K::tick(BUS& bus){
         opcode_pc = pc - 4;
         opcode = read_prefetch_q();
         di = decode(opcode);
+        d_offset = opcode_pc + (di.d16offset ? di.d16offset : 2);
         opsz = di.opsz;
         update_mask_n_sign_bit();
 
+        if ((di.dst_type == OT_LIST || di.src_type == OT_LIST) && di.read_imm) read_displacement();
         // TODO: OT_EMPTY handle
         // SRC
         if (di.src_type == OT_EA) {
@@ -653,6 +655,15 @@ void M68K::tick(BUS& bus){
                             di.read_dl_h = false;
                         }
                         break;}
+                    case BRDDataRegisterL_SE:{
+                        switch (iopv.opsz) {
+                            case BYTE: dregs[iopv.n] = sign_extend_to_l((unsigned char)(bus.m68k_get() & 0xff)); break;
+                            case WORD: dregs[iopv.n] = sign_extend_to_l(bus.m68k_get()); break;
+                            case LONG: dregs[iopv.n] &= 0xffff0000; dregs[iopv.n] |= bus.m68k_get(); break;
+                        }
+                        break;
+                    }
+                    // TODO: check
                     case BRDDataRegisterL: {
                         switch (iopv.opsz) {
                             case BYTE: dregs[iopv.n] = sign_extend_to_l((unsigned char)(bus.m68k_get() & 0xff)); break;
@@ -665,9 +676,25 @@ void M68K::tick(BUS& bus){
                         dregs[iopv.n] &= 0xffff; dregs[iopv.n] |= (bus.m68k_get() << 16);
                         break;
                     }
-                    case BRDAddressRegisterL: {
+                    case BRDAddressRegisterL_SE: {
                         switch (iopv.opsz) {
                             // TODO: check
+                            case BYTE: aregs[iopv.n] = sign_extend_to_l((unsigned char)(bus.m68k_get() & 0xff)); break;
+                            case WORD:{
+                                if (di.i == MOVEM && di.ea_mode_src == AddressRegisterIndirectPostIncMode && di.ea_reg_src == iopv.n){
+                                    aregs[iopv.n] = src_addr + (popcount(di.d_l) * 2);
+                                    break;
+                                }
+                                aregs[iopv.n] = sign_extend_to_l(bus.m68k_get()); break;
+                            }
+                            default:
+                                aregs[iopv.n] &= 0xffff0000; aregs[iopv.n] |= (bus.m68k_get() & 0xff); break;
+                        }
+                        break;
+                    }
+                    // TODO: check
+                    case BRDAddressRegisterL: {
+                        switch (iopv.opsz) {
                             case BYTE: aregs[iopv.n] = sign_extend_to_l((unsigned char)(bus.m68k_get() & 0xff)); break;
                             case WORD:
                                 aregs[iopv.n] &= 0xffff0000;
@@ -876,7 +903,7 @@ void M68K::fill_prefetch_before_exec(const DecodedInfo& di) {
         case LSL: case LSR:
         case ROL: case ROR:
         case ROXL: case ROXR:{
-            iops_q.push_back({.iop = InstNextPrefetch}); break;
+            iops_q.push_front({.iop = InstNextPrefetch}); break;
         }
         case MOVE: {
             if (di.ea_mode_dst == AddressRegisterIndirectPreDecMode)
@@ -884,7 +911,6 @@ void M68K::fill_prefetch_before_exec(const DecodedInfo& di) {
             break;
         }
         case MOVEM: {
-            prefetched = read_prefetch_q();
             iops_q.push_back({.iop = InstNextPrefetch});
             break;
         }
@@ -1118,8 +1144,9 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
             break;
         }
         case BTST: {
-            auto n = di.opmode ? dregs[di.r_src] & 0x1f : (di.d1_b & 0x7);
-            set_sreg(Zero,  !(operand_a_l & (1 << n)));
+            auto arg = (di.src_type == OT_IMM ? di.d_l : operand_a_l);
+            arg &= (di.ea_mode_dst == DataRegisterDirectMode ? 0x1f : 0x7);
+            set_sreg(Zero,  !(operand_b_l & (1 << arg)));
             break;
         }
         case CHK: {
@@ -1381,29 +1408,35 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
         }
 
         case MOVEM: {
-            unsigned short r_mask = prefetched;
+            unsigned short r_mask = di.d_l & 0xffff;
             // TODO: maybe refactoring
-            if (di.ea_mode_src != AddressRegisterIndirectPreDecMode){
+            // TODO: finish for long
+            if (di.ea_mode_src != AddressRegisterIndirectPreDecMode && di.ea_mode_dst != AddressRegisterIndirectPreDecMode){
                 if (di.opmode){
                     auto addr = src_addr;
                     for (int i = 0; i < 8; ++i){
                         if (r_mask & 1){
-                            fill_bus_read_req(addr, BRDDataRegisterL,di.opsz, i);
+                            fill_bus_read_req(addr, BRDDataRegisterL_SE,di.opsz, i);
+                            if (exception) break;
                             addr += 2;
                             if (di.opsz == LONG){
                                 fill_bus_read_req(addr, BRDDataRegisterH,di.opsz, i);
+                                if (exception) break;
                                 addr += 2;
                             }
                         }
                         r_mask >>= 1;
                     }
 
+                    if (exception) break;
+
                     for (int i = 0; i < 8; ++i){
                         if (r_mask & 1){
-                            fill_bus_read_req(addr, BRDAddressRegisterL,di.opsz, i);
+                            fill_bus_read_req(addr, BRDAddressRegisterL_SE,di.opsz, i);
                             addr += 2;
                             if (di.opsz == LONG){
                                 fill_bus_read_req(addr, BRDAddressRegisterH,di.opsz, i);
+                                if (exception) break;
                                 addr += 2;
                             }
                         }
@@ -1414,14 +1447,17 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
                     for (int i = 0; i < 8; ++i) {
                         if (r_mask & 1) {
                             fill_bus_write_req(addr,dregs[i],di.opsz);
+                            if (exception) break;
                             addr += 2;
                         }
                         r_mask >>= 1;
                     }
+                    if (exception) break;
 
                     for (int i = 0; i < 8; ++i) {
                         if (r_mask & 1) {
                             fill_bus_write_req(addr,aregs[i],di.opsz);
+                            if (exception) break;
                             addr += 2;
                         }
                         r_mask >>= 1;
@@ -1429,35 +1465,44 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
                 }
             } else {
                 if (di.opmode){
-                    auto addr = src_addr; // TODO: check
+                    aregs[di.ea_reg_src] += 2;
+                    auto addr = src_addr+2; // TODO: check
                     for (int i = 0; i < 8; ++i){
                         if (r_mask & 1){
                             addr -= di.opsz == LONG ? 4 : 2;
-                            fill_bus_read_req(addr, BRDAddressRegisterL,di.opsz, 7-i);
+                            fill_bus_read_req(addr, BRDAddressRegisterL_SE,di.opsz, 7-i);
+                            if (exception) break;
                             if (di.opsz == LONG){
                                 fill_bus_read_req(addr + 2, BRDAddressRegisterH,di.opsz, 7-i);
+                                if (exception) break;
                             }
                         }
                         r_mask >>= 1;
                     }
 
+                    if (exception) break;
+
                     for (int i = 0; i < 8; ++i){
                         if (r_mask & 1){
                             addr -= di.opsz == LONG ? 4 : 2;
-                            fill_bus_read_req(addr, BRDDataRegisterL,di.opsz, 7-i);
+                            fill_bus_read_req(addr, BRDDataRegisterL_SE,di.opsz, 7-i);
+                            if (exception) break;
                             if (di.opsz == LONG){
                                 fill_bus_read_req(addr + 2, BRDDataRegisterH,di.opsz, 7-i);
+                                if (exception) break;
                             }
                         }
                         r_mask >>= 1;
                     }
 
                 } else {
-                    auto addr = dst_addr; // TODO: check
+                    aregs[di.ea_reg_dst] += 2;
+                    auto addr = dst_addr+2; // TODO: check
                     for (int i = 0; i < 8; ++i) {
                         if (r_mask & 1) {
                             addr -= di.opsz == LONG ? 4 : 2;
                             fill_bus_write_req(addr,aregs[7-i],di.opsz);
+                            if (exception) break;
                         }
                         r_mask >>= 1;
                     }
@@ -1466,16 +1511,18 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
                         if (r_mask & 1) {
                             addr -= di.opsz == LONG ? 4 : 2;
                             fill_bus_write_req(addr,dregs[7-i],di.opsz);
+                            if (exception) break;
                         }
                         r_mask >>= 1;
                     }
                 }
             }
-            // TODO: check
-//            if (di.ea_mode_dst == AddressRegisterIndirectPostIncMode ||
-//                di.ea_mode_src == AddressRegisterIndirectPreDecMode)
-//                aregs[di.ea_reg_dst] = addr;
-
+            if (di.ea_mode_dst == AddressRegisterIndirectPreDecMode)
+                aregs[di.ea_reg_dst] -= ((popcount(di.d_l) * 2)); // TODO: check
+            if (di.ea_mode_dst == AddressRegisterIndirectPostIncMode)
+                aregs[di.ea_reg_dst] += ((popcount(di.d_l) * 2));
+            if (di.ea_mode_src == AddressRegisterIndirectPostIncMode)
+                aregs[di.ea_reg_src] += ((popcount(di.d_l) * 2)-2);
             break;
         }
         case MOVEP: {
@@ -2331,35 +2378,39 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
     }
 
     if (!(val >> 12) && ((val >> 6) & 0x7) == 0x4 &&
-            (ea_mode != 0x1 && !(ea_mode == 0x7 && (ea_reg == 0x4 || ea_reg == 0x2 || ea_reg == 0x3)))){
+            (ea_mode != 0x1)){
         unsigned char reg = (val >> 9) & 0x7;
         return {
             .i = BTST,
             .r_src = reg,
             .ea_dst = (unsigned char)(val & 0x3f),
             .opmode = 1,
-            .opsz = LONG,
+            .opsz = (am == DataRegisterDirectMode ? LONG : BYTE),
             .i_sz = (unsigned char)(2 + ea_i_sz(val & 0x3f, LONG)),
             .src_type = OT_DREG,
             .dst_type = OT_EA,
             .ea_reg_dst = ea_reg,
             .ea_mode_dst = am,
+            .sreg_only = true,
         };
     }
 
     if ((val >> 6) == 0x20 &&
-            (ea_mode != 0x1 && !(ea_mode == 0x7 && (ea_reg == 0x4 || ea_reg == 0x2 || ea_reg == 0x3)))){
+            (ea_mode != 0x1 && !(ea_mode == 0x7 && (ea_reg == 0x4)))){
         return {
             .i = BTST,
             .ea_dst = (unsigned char)(val & 0x3f),
             .read_imm = true,
+            .imm_sz = BYTE,
             .opmode = 0,
-            .opsz = BYTE,
+            .opsz = (am == DataRegisterDirectMode ? LONG : BYTE),
             .i_sz = (unsigned char)(2 + ea_i_sz(val & 0x3f, BYTE) + 2),
             .src_type = OT_IMM,
             .dst_type = OT_EA,
             .ea_reg_dst = ea_reg,
             .ea_mode_dst = am,
+            .sreg_only = true,
+            .d16offset = 4,
         };
     }
 
@@ -2809,7 +2860,8 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .ea_src =  (dr ? (unsigned char)(val & 0x3f) : (unsigned char)0),
             .ea_dst = (dr ? (unsigned char)0 : (unsigned char)(val & 0x3f)),
             .opsz = opsz,
-            .read_prefetch = true,
+            .read_imm = true,
+            .imm_sz = WORD,
             .i_sz = ((unsigned char)(2 + ea_i_sz(val & 0x3f, opsz) + 2)),
             // TODO: check
             .src_type = (dr ? OT_EA : OT_LIST),
@@ -2819,6 +2871,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .ea_reg_dst = (unsigned char)(dr ? 0 : ea_reg),
             .ea_mode_dst = (dr ? Unknown : am),
             .ea_addr_dst = true,
+            .d16offset = 4,
         };
     }
 

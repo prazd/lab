@@ -233,13 +233,15 @@ std::string_view t_str[] = {
     TD"MOVE.b.json", TD"MOVE.w.json", TD"MOVE.l.json",
     TD"MOVEP.w.json", TD"MOVEP.l.json",
     TD"JMP.json", TD"JSR.json",
-    TD"Bcc.json", TD"DBcc.json",
+    TD"Bcc.json", TD"DBcc.json", TD"Scc.json",
     TD"BSR.json",
     TD"RTS.json", TD"RTR.json",
     TD"BCHG.json", TD"BCLR.json", TD"BSET.json",
     TD"EXG.json",
     TD"EXT.w.json", TD"EXT.l.json",
-          TD"LEA.json"
+    TD"LEA.json",
+    TD"BTST.json",
+          TD"MOVEM.w.json",
 };
 
 #define GREEN_TC "\033[32m"
@@ -297,10 +299,10 @@ int main(){
     BUS bus;
     // TODO: finish
 #if 1
-    auto [_, res] = test_m68k_instruction("/Users/prazd/Desktop/dev/m68000/v1/LEA.json",cpu, bus);
+    auto [_, res] = test_m68k_instruction("/Users/prazd/Desktop/dev/m68000/v1/MOVEM.w.json",cpu, bus);
     std::cout << res;
 #else
-    auto [_, res] = test_m68k_instruction_list("/Users/prazd/Desktop/dev/m68000/v1/RTR.json",cpu, bus, std::array<int,1>{1});
+    auto [_, res] = test_m68k_instruction_list("/Users/prazd/Desktop/dev/m68000/v1/MOVEM.w.json",cpu, bus, std::array<int,1>{70});
     std::cout << res;
 #endif
 
