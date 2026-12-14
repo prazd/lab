@@ -663,19 +663,30 @@ void M68K::tick(BUS& bus){
                         }
                         break;
                     }
-                    // TODO: check
-                    case BRDDataRegisterL: {
-                        switch (iopv.opsz) {
-                            case BYTE: dregs[iopv.n] = sign_extend_to_l((unsigned char)(bus.m68k_get() & 0xff)); break;
-                            case WORD: dregs[iopv.n] = sign_extend_to_l(bus.m68k_get()); break;
-                            case LONG: dregs[iopv.n] &= 0xffff0000; dregs[iopv.n] |= bus.m68k_get(); break;
+                    case BRDAddressRegisterH: {
+                        if (di.i == MOVEM && di.ea_mode_src == AddressRegisterIndirectPostIncMode && di.ea_reg_src == iopv.n) break;
+                        aregs[iopv.n] &= 0xffff; aregs[iopv.n] |= (((unsigned)bus.m68k_get()) << 16);
+                        break;
+                    }
+                    case BRDAddressRegisterL: {
+                        // TODO: maybe after all iops
+                        if (di.i == MOVEM && di.ea_mode_src == AddressRegisterIndirectPostIncMode && di.ea_reg_src == iopv.n){
+                            aregs[iopv.n] = src_addr + (popcount(di.d_l) * di.opsz);
+                            break;
                         }
+                        aregs[iopv.n] &= 0xffff0000; aregs[iopv.n] |= (bus.m68k_get());
                         break;
                     }
+
                     case BRDDataRegisterH: {
-                        dregs[iopv.n] &= 0xffff; dregs[iopv.n] |= (bus.m68k_get() << 16);
+                        dregs[iopv.n] &= 0xffff; dregs[iopv.n] |= (((unsigned)bus.m68k_get()) << 16);
                         break;
                     }
+                    case BRDDataRegisterL: {
+                        dregs[iopv.n] &= 0xffff0000; dregs[iopv.n] |= (bus.m68k_get());
+                        break;
+                    }
+
                     case BRDAddressRegisterL_SE: {
                         switch (iopv.opsz) {
                             // TODO: check
@@ -687,19 +698,6 @@ void M68K::tick(BUS& bus){
                                 }
                                 aregs[iopv.n] = sign_extend_to_l(bus.m68k_get()); break;
                             }
-                            default:
-                                aregs[iopv.n] &= 0xffff0000; aregs[iopv.n] |= (bus.m68k_get() & 0xff); break;
-                        }
-                        break;
-                    }
-                    // TODO: check
-                    case BRDAddressRegisterL: {
-                        switch (iopv.opsz) {
-                            case BYTE: aregs[iopv.n] = sign_extend_to_l((unsigned char)(bus.m68k_get() & 0xff)); break;
-                            case WORD:
-                                aregs[iopv.n] &= 0xffff0000;
-                                aregs[iopv.n] |= bus.m68k_get();
-                                break;
                             default:
                                 aregs[iopv.n] &= 0xffff0000; aregs[iopv.n] |= (bus.m68k_get() & 0xff); break;
                         }
@@ -725,10 +723,7 @@ void M68K::tick(BUS& bus){
                         dregs[iopv.n] |= ((bus.m68k_get() & 0xff)<<24);
                         break;
                     }
-                    case BRDAddressRegisterH: {
-                        aregs[iopv.n] &= 0xffff; aregs[iopv.n] |= (((unsigned)bus.m68k_get()) << 16);
-                        break;
-                    }
+
                     case BRDDataRegisterByteL: {
                         aregs[iopv.n] &= 0xff; aregs[iopv.n] |= ((bus.m68k_get() >> 8) & 0xff); // TODO: check
                         break;
@@ -1397,8 +1392,8 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
         }
 
         case MOVEtoCCR: {
-            sreg &= 0xff00;
-            sreg |= (operand_a_l & 0xff);
+            sreg &= 0xffe0;
+            sreg |= (operand_a_l & 0x1f);
             break;
         }
 
@@ -1416,29 +1411,19 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
                     auto addr = src_addr;
                     for (int i = 0; i < 8; ++i){
                         if (r_mask & 1){
-                            fill_bus_read_req(addr, BRDDataRegisterL_SE,di.opsz, i);
+                            fill_bus_read_req(addr, di.opsz == LONG ? BRDDataRegisterH : BRDDataRegisterL_SE,di.opsz, i);
                             if (exception) break;
-                            addr += 2;
-                            if (di.opsz == LONG){
-                                fill_bus_read_req(addr, BRDDataRegisterH,di.opsz, i);
-                                if (exception) break;
-                                addr += 2;
-                            }
+                            addr += di.opsz;
                         }
                         r_mask >>= 1;
                     }
 
-                    if (exception) break;
 
                     for (int i = 0; i < 8; ++i){
                         if (r_mask & 1){
-                            fill_bus_read_req(addr, BRDAddressRegisterL_SE,di.opsz, i);
-                            addr += 2;
-                            if (di.opsz == LONG){
-                                fill_bus_read_req(addr, BRDAddressRegisterH,di.opsz, i);
-                                if (exception) break;
-                                addr += 2;
-                            }
+                            fill_bus_read_req(addr, di.opsz == LONG ? BRDAddressRegisterH : BRDAddressRegisterL_SE,di.opsz, i);
+                            if (exception) break;
+                            addr += di.opsz;
                         }
                         r_mask >>= 1;
                     }
@@ -1448,59 +1433,48 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
                         if (r_mask & 1) {
                             fill_bus_write_req(addr,dregs[i],di.opsz);
                             if (exception) break;
-                            addr += 2;
+                            addr += di.opsz;
                         }
                         r_mask >>= 1;
                     }
-                    if (exception) break;
 
                     for (int i = 0; i < 8; ++i) {
                         if (r_mask & 1) {
                             fill_bus_write_req(addr,aregs[i],di.opsz);
                             if (exception) break;
-                            addr += 2;
+                            addr += di.opsz;
                         }
                         r_mask >>= 1;
                     }
                 }
             } else {
                 if (di.opmode){
-                    aregs[di.ea_reg_src] += 2;
-                    auto addr = src_addr+2; // TODO: check
+                    aregs[di.ea_reg_src] += di.opsz;
+                    auto addr = src_addr+di.opsz; // TODO: check
                     for (int i = 0; i < 8; ++i){
                         if (r_mask & 1){
-                            addr -= di.opsz == LONG ? 4 : 2;
-                            fill_bus_read_req(addr, BRDAddressRegisterL_SE,di.opsz, 7-i);
+                            addr -= di.opsz;
+                            fill_bus_read_req(addr, di.opsz == LONG ? BRDAddressRegisterH : BRDAddressRegisterL_SE ,di.opsz, 7-i);
                             if (exception) break;
-                            if (di.opsz == LONG){
-                                fill_bus_read_req(addr + 2, BRDAddressRegisterH,di.opsz, 7-i);
-                                if (exception) break;
-                            }
                         }
                         r_mask >>= 1;
                     }
 
-                    if (exception) break;
-
                     for (int i = 0; i < 8; ++i){
                         if (r_mask & 1){
-                            addr -= di.opsz == LONG ? 4 : 2;
-                            fill_bus_read_req(addr, BRDDataRegisterL_SE,di.opsz, 7-i);
+                            addr -= di.opsz;
+                            fill_bus_read_req(addr, di.opsz == LONG ? BRDDataRegisterH : BRDDataRegisterL_SE,di.opsz, 7-i);
                             if (exception) break;
-                            if (di.opsz == LONG){
-                                fill_bus_read_req(addr + 2, BRDDataRegisterH,di.opsz, 7-i);
-                                if (exception) break;
-                            }
                         }
                         r_mask >>= 1;
                     }
 
                 } else {
-                    aregs[di.ea_reg_dst] += 2;
-                    auto addr = dst_addr+2; // TODO: check
+                    aregs[di.ea_reg_dst] += di.opsz;
+                    auto addr = dst_addr+di.opsz; // TODO: check
                     for (int i = 0; i < 8; ++i) {
                         if (r_mask & 1) {
-                            addr -= di.opsz == LONG ? 4 : 2;
+                            addr -= di.opsz;
                             fill_bus_write_req(addr,aregs[7-i],di.opsz);
                             if (exception) break;
                         }
@@ -1509,7 +1483,7 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
 
                     for (int i = 0; i < 8; ++i) {
                         if (r_mask & 1) {
-                            addr -= di.opsz == LONG ? 4 : 2;
+                            addr -= di.opsz;
                             fill_bus_write_req(addr,dregs[7-i],di.opsz);
                             if (exception) break;
                         }
@@ -1518,11 +1492,11 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
                 }
             }
             if (di.ea_mode_dst == AddressRegisterIndirectPreDecMode)
-                aregs[di.ea_reg_dst] -= ((popcount(di.d_l) * 2)); // TODO: check
+                aregs[di.ea_reg_dst] -= ((popcount(di.d_l) * di.opsz)); // TODO: check
             if (di.ea_mode_dst == AddressRegisterIndirectPostIncMode)
-                aregs[di.ea_reg_dst] += ((popcount(di.d_l) * 2));
+                aregs[di.ea_reg_dst] += ((popcount(di.d_l) * di.opsz));
             if (di.ea_mode_src == AddressRegisterIndirectPostIncMode)
-                aregs[di.ea_reg_src] += ((popcount(di.d_l) * 2)-2);
+                aregs[di.ea_reg_src] += ((popcount(di.d_l) * di.opsz)-di.opsz);
             break;
         }
         case MOVEP: {
@@ -2830,6 +2804,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .dst_type = OT_CCR,
             .ea_reg_src = ea_reg,
             .ea_mode_src = am,
+            .sreg_only = true,
         };
     }
 
@@ -2872,6 +2847,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .ea_mode_dst = (dr ? Unknown : am),
             .ea_addr_dst = true,
             .d16offset = 4,
+            .sreg_only = true
         };
     }
 

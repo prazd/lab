@@ -259,10 +259,10 @@ struct M68K {
         // TODO: check L/H
         BRDDataRegisterL_SE,
         BRDAddressRegisterL_SE,
-        BRDDataRegisterL,
         BRDDataRegisterH,
-        BRDAddressRegisterL,
+        BRDDataRegisterL,
         BRDAddressRegisterH,
+        BRDAddressRegisterL,
 
         BRDDataRegisterB0,
         BRDDataRegisterB1,
@@ -441,6 +441,7 @@ struct M68K {
         #define FILL_PREFETCH(c) if constexpr (c) fill_prefetch_req_back(); else fill_prefetch_req_front();
         // todo: finish (TRAP, ILLEGAL)
         switch (di.i) {
+            case MOVEtoCCR:
             case CMPM:
             case SWAP:
             case EXT:
@@ -474,7 +475,6 @@ struct M68K {
             }
             case BRA:
             case BSR:
-            case MOVEtoCCR: // TODO: check
             case RTE:
             case ILLEGAL:
             case JMP:
