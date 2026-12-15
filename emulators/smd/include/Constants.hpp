@@ -18,5 +18,6 @@ namespace constants {
     constexpr unsigned WORD_MASK = 0xffff;
     constexpr unsigned LONG_SIGN_BIT = 0x80000000;
     constexpr unsigned LONG_MASK = 0xffffffff;
+    constexpr unsigned short SREG_MASK = 0xa71f;
 };
 #endif

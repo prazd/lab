@@ -83,6 +83,7 @@ struct M68K {
     unsigned d_offset = 0;
 
     bool exception = false;
+    bool handled_exception = false;
     bool was_exception = false; // for tests
     ExceptionVector exception_vector{};
     unsigned exception_address{};
@@ -121,15 +122,17 @@ struct M68K {
     }
     // TODO: groups - https://github.com/larsbrinkhoff/m68k-microcode/blob/master/doc/Yacht.txt#L1543C1-L1556C81
     inline void fill_exception(ExceptionVector ev){
+        iops_q.clear();
         auto prev_sreg = sreg;
         auto ssw = gen_ssw();
         set_sreg(SupervisorMode, true);
+        set_sreg(TraceMode1, false);
         SP-=4;
-        unsigned saved_pc = pc;
-        if (!((!di.ready_src && di.ea_mode_src == AddressRegisterIndirectPreDecMode) ||
-        (di.ea_mode_dst == AddressRegisterIndirectPreDecMode)))
-            saved_pc -= 2;
-
+        unsigned saved_pc = opcode_pc;
+// TODO: check
+//        if (!((!di.ready_src && di.ea_mode_src == AddressRegisterIndirectPreDecMode) ||
+//        (di.ea_mode_dst == AddressRegisterIndirectPreDecMode)))
+//            saved_pc -= 2;
         fill_bus_write_req(SP, saved_pc, LONG);
         SP-=2;
         fill_bus_write_req(SP, prev_sreg, WORD);
@@ -456,6 +459,7 @@ struct M68K {
             case DIVU:
             case DIVS:
             case TST:
+            case ORItoCCR:
             case RESET:{
                 FILL_PREFETCH(is_back)
                 break;
@@ -505,10 +509,12 @@ struct M68K {
             case MOVEtoSR:
             case MOVEUSP:
             case ORItoSR:{
-                FILL_PREFETCH(is_back)
-                if (!get_sreg(SupervisorMode)){
-                    FILL_PREFETCH(is_back) // exception
+                if (!handled_exception){
+                    FILL_PREFETCH(is_back)
                 }
+//                if (!get_sreg(SupervisorMode)){
+//                    FILL_PREFETCH(is_back) // exception
+//                }
                 break;
             }
             // TODO: check

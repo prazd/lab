@@ -804,6 +804,7 @@ void M68K::tick(BUS& bus){
     }
     if (iops_q.empty()){
         instruction_finish = true;
+        handled_exception = false;
     }
 }
 
@@ -1624,8 +1625,8 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
             break;
         }
         case ORItoCCR: {
-            // TODO: check
-            sreg |= di.d_l & 0xff;
+            sreg |= (di.d_l & 0xff);
+            sreg &= constants::SREG_MASK;
             break;
         }
         case PEA: {
@@ -1884,27 +1885,37 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
         case ANDItoSR: {
             if (!get_sreg(SupervisorMode)){
                 fill_exception(EV_PrivilegeViolation);
+                handled_exception = true;
                 break;
             }
-            sreg &= read_prefetch_q();
+            sreg &= di.d_l;
+            sreg &= constants::SREG_MASK;
             break;
         }
 
         case EORItoSR: {
             if (!get_sreg(SupervisorMode)){
                 fill_exception(EV_PrivilegeViolation);
+                handled_exception = true;
                 break;
             }
-            sreg ^= read_prefetch_q();
+            sreg ^= (di.d_l);
+            sreg &= constants::SREG_MASK;
             break;
         }
 
         case MOVEtoSR: {
             if (!get_sreg(SupervisorMode)) {
+                if (di.ea_mode_src == AddressRegisterIndirectPostIncMode) // TODO: check
+                    aregs[di.ea_reg_src] -= di.opsz;
+                else if (di.ea_mode_src == AddressRegisterIndirectPreDecMode)
+                    aregs[di.ea_reg_src] += di.opsz;
+                handled_exception = true;
                 fill_exception(EV_PrivilegeViolation);
                 break;
             }
             sreg = operand_a_l & di.mask;
+            sreg &= constants::SREG_MASK;
             break;
         }
 
@@ -1914,9 +1925,9 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
                 break;
             }
             if (di.opmode)
-                usp = aregs[di.r_dst];
-            else
                 aregs[di.r_dst] = usp;
+            else
+                usp = aregs[di.r_src];
             break;
         }
 
@@ -1925,7 +1936,8 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
                 fill_exception(EV_PrivilegeViolation);
                 break;
             }
-            sreg |= read_prefetch_q();
+            sreg |= (di.d_l);
+            sreg &= constants::SREG_MASK;
             break;
         }
 
@@ -3037,7 +3049,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
         };
     }
 
-    if (!(val >> 8)) {
+    if (val == 0x3c) {
         return {
             .i = ORItoCCR,
             .read_imm = true,
@@ -3045,6 +3057,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .i_sz = 4,
             .src_type = OT_IMM,
             .dst_type = OT_CCR,
+            .sreg_only = true,
         };
     }
 
@@ -3374,6 +3387,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .i_sz = 4,
             .src_type = OT_IMM,
             .dst_type = OT_SR,
+            .sreg_only = true,
         };
     }
 
@@ -3385,6 +3399,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .i_sz = 4,
             .src_type = OT_IMM,
             .dst_type = OT_SR,
+            .sreg_only = true,
         };
     }
 
@@ -3398,6 +3413,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .dst_type = OT_SR,
             .ea_reg_src = ea_reg,
             .ea_mode_src = am,
+            .sreg_only = true,
         };
     }
 
@@ -3405,13 +3421,14 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
         unsigned char dr = (val >> 3) & 0x1;
         return {
             .i = MOVEUSP,
-            .r_dst =  (dr ? (unsigned char)(val & 0x7) : (unsigned char)0),
             .r_src =  (dr ? (unsigned char)0 : (unsigned char)(val & 0x7)),
+            .r_dst =  (dr ? (unsigned char)(val & 0x7) : (unsigned char)0),
             .opmode = dr,
             .opsz = LONG,
             .i_sz = 2,
             .src_type = (dr ? OT_USP : OT_AREG),
             .dst_type = (dr ? OT_AREG : OT_USP),
+            .sreg_only = true,
         };
     }
 
@@ -3422,6 +3439,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
         .i_sz = 4,
         .src_type = OT_IMM,
         .dst_type = OT_SR,
+        .sreg_only = true,
     };
     if (val == 0x4e70) return {.i = RESET, .i_sz = 2};
     if (val == 0x4e73) return {.i = RTE, .i_sz = 2};
