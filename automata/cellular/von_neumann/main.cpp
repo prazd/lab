@@ -9,12 +9,15 @@ constexpr size_t WIDTH = 800;
 constexpr size_t HEIGHT = 800;
 constexpr size_t FIELD_WIDTH = 20;
 constexpr size_t FIELD_HEIGHT = 20;
-constexpr size_t WIDTH_N = WIDTH/FIELD_WIDTH;
-constexpr size_t HEIGHT_N = HEIGHT/FIELD_HEIGHT;
+constexpr size_t WIN_WIDTH = WIDTH/FIELD_WIDTH;
+constexpr size_t WIN_HEIGHT = HEIGHT/FIELD_HEIGHT;
+constexpr size_t CELL_FIELD_WIDTH = WIN_WIDTH * 2;
+constexpr size_t CELL_FIELD_HEIGHT = WIN_HEIGHT * 2;
 constexpr size_t STATE_W = 8;
 constexpr size_t STATE_H = 7;
 constexpr float SELECT_MENU_W = 200;
 constexpr float SELECT_MENU_H = 200;
+const std::string PATH = "/Users/prazd/Desktop/books/cpp/cpp/automata/cellular/von_neumann/models/";
 
 enum State: unsigned char {
         U, // base
@@ -89,6 +92,21 @@ auto triangle_by_state(Direction d, float x_w, float y_w){
 }
 
 struct Automata {
+    size_t win_i = 0;
+    size_t win_j = 0;
+
+    void update_win_pos(){
+        if (IsKeyDown(KEY_LEFT)){
+            if (win_j) --win_j;
+        } else if (IsKeyDown(KEY_RIGHT)){
+            if (((win_j + 1) + WIN_WIDTH) < CELL_FIELD_WIDTH) ++win_j;
+        } else if (IsKeyDown(KEY_DOWN)){
+            if (((win_i + 1) + WIN_HEIGHT) < CELL_FIELD_HEIGHT) ++win_i;
+        } else if (IsKeyDown(KEY_UP)){
+            if (win_i) --win_i;
+        }
+    }
+
     struct Cell {
        State state{};
        State get_state(){return state;}
@@ -153,34 +171,45 @@ struct Automata {
                 if (current == T12A && t_left_confluent_check) return T12A;
                 return is_spec_signal ? (State)(current): (State)(current-4);
             } else if (std::any_of(std::begin(confluent), std::end(confluent), [current](auto el){return el == current;})){
+                // TODO: debug
                 if (is_spec_signal) return U;
                 switch(current){
-                    case C00: return (!is_norm_signal || is_inactive_norm_signal) ? C00 : C01;
-                    case C01: return (!is_norm_signal || is_inactive_norm_signal) ? C10 : C11;
-                    case C10: return (!is_norm_signal || is_inactive_norm_signal) ? C00 : C01;
+                    case C00: return (!is_norm_signal || is_inactive_norm_signal) ? C00 : C10;
+                    case C10: return (!is_norm_signal || is_inactive_norm_signal) ? C01 : C11;
                     case C11: return (!is_norm_signal || is_inactive_norm_signal) ? C10 : C11;
+                    case C01: return (!is_norm_signal || is_inactive_norm_signal) ? C00 : C10;            
                 }
             }
             return current;
        }
     };
-    Cell field[WIDTH_N * HEIGHT_N]{};
+    Cell field[CELL_FIELD_HEIGHT * CELL_FIELD_WIDTH]{};
 
-    void next(){
-        for (size_t i = 0; i < HEIGHT_N; ++i){
-            for (size_t j = 0; j < WIDTH_N; ++j){
-                auto& cell =  field[(i * WIDTH_N) + j];
-                auto up_n   = field[((((i + HEIGHT_N - 1) % HEIGHT_N) * WIDTH_N) + j)].get_state();
-                auto down_n = field[((((i + HEIGHT_N + 1) % HEIGHT_N) * WIDTH_N) + j)].get_state();
-                auto left_n  = field[((i * WIDTH_N) + ((j + WIDTH_N - 1) % WIDTH_N))].get_state();
-                auto right_n = field[((i * WIDTH_N) + ((j + WIDTH_N + 1) % WIDTH_N))].get_state();
+    void select_clear(){
+        for (size_t i = 0; i != WIN_HEIGHT; ++i){
+            for (size_t j = 0; j != WIN_WIDTH; ++j){
+                auto pos = ((win_i + i) * CELL_FIELD_WIDTH) + (win_j + j);
+                field[pos].selected = false;
+            }
+        } 
+    }
+
+    void next() {
+        for (size_t i = 0; i < CELL_FIELD_HEIGHT; ++i){
+            for (size_t j = 0; j < CELL_FIELD_WIDTH; ++j){
+                auto &cell = field[(i * CELL_FIELD_WIDTH) + j];
+                auto up_n = field[((((i + CELL_FIELD_HEIGHT - 1) % CELL_FIELD_HEIGHT) * CELL_FIELD_WIDTH) + j)].get_state();
+                auto down_n = field[((((i + CELL_FIELD_HEIGHT + 1) % CELL_FIELD_HEIGHT) * CELL_FIELD_WIDTH) + j)].get_state();
+                auto left_n = field[((i * CELL_FIELD_WIDTH) + ((j + CELL_FIELD_WIDTH - 1) % CELL_FIELD_WIDTH))].get_state();
+                auto right_n = field[((i * CELL_FIELD_WIDTH) + ((j + CELL_FIELD_WIDTH + 1) % CELL_FIELD_WIDTH))].get_state();
                 cell.next_state = Automata::Cell::next(cell.get_state(), up_n, down_n, left_n, right_n);
             }
         }
 
-        for (size_t i = 0; i < HEIGHT_N; ++i){
-            for (size_t j = 0; j < WIDTH_N; ++j)
-                field[(i * WIDTH_N) + j].set_state(field[(i * WIDTH_N) + j].next_state);
+        for (size_t i = 0; i < CELL_FIELD_HEIGHT; ++i){
+            for (size_t j = 0; j < CELL_FIELD_WIDTH; ++j){
+                field[(i * CELL_FIELD_WIDTH) + j].set_state(field[(i * CELL_FIELD_WIDTH) + j].next_state);
+            }
         }
     }
 };
@@ -256,23 +285,22 @@ struct Input{
     }
 };
 
-ssize_t find_pos(){
-    for (size_t i = 0; i < HEIGHT_N; ++i){
-        for (size_t j = 0; j < WIDTH_N; ++j){
-        auto pos = (i * WIDTH_N) + j;
-        auto r = Rectangle{float(j * FIELD_WIDTH), float(i * FIELD_HEIGHT), FIELD_WIDTH, FIELD_HEIGHT};
-        if (CheckCollisionPointRec(GetMousePosition(), r)) return pos;
+ssize_t find_pos(Automata& a){
+    for (size_t i = 0; i < WIN_HEIGHT; ++i){
+        for (size_t j = 0; j < WIN_WIDTH; ++j){
+            auto pos = ((a.win_i + i) * CELL_FIELD_WIDTH) + (a.win_j + j);
+            auto r = Rectangle{float(j * FIELD_WIDTH), float(i * FIELD_HEIGHT), FIELD_WIDTH, FIELD_HEIGHT};
+            if (CheckCollisionPointRec(GetMousePosition(), r)) return pos;
         }
     }
     return -1;
 }
 
-auto find_pos_ij(){
-    for (size_t i = 0; i < HEIGHT_N; ++i){
-        for (size_t j = 0; j < WIDTH_N; ++j){
-        auto pos = (i * WIDTH_N) + j;
-        auto r = Rectangle{float(j * FIELD_WIDTH), float(i * FIELD_HEIGHT), FIELD_WIDTH, FIELD_HEIGHT};
-        if (CheckCollisionPointRec(GetMousePosition(), r)) return std::pair<size_t,size_t>{i,j};
+auto find_pos_ij(Automata& a){
+    for (size_t i = 0; i < WIN_HEIGHT; ++i){
+        for (size_t j = 0; j < WIN_WIDTH; ++j){
+            auto r = Rectangle{float(j * FIELD_WIDTH), float(i * FIELD_HEIGHT), FIELD_WIDTH, FIELD_HEIGHT};
+            if (CheckCollisionPointRec(GetMousePosition(), r)) return std::pair<size_t,size_t>{(a.win_i + i), (a.win_j + j)};
         }
     }
     return std::pair<size_t,size_t>{0,0};
@@ -297,10 +325,10 @@ struct InputMenu{
             active = !active;
             if (active) {
                 auto mouse = GetMousePosition();
-                active_pos = find_pos();
-                auto [a,b] = find_pos_ij();
-                active_pos_i = a;
-                active_pos_j = b;
+                active_pos = find_pos(a);
+                auto [pi,pj] = find_pos_ij(a);
+                active_pos_i = pi;
+                active_pos_j = pj;
                 rec = Rectangle{mouse.x, mouse.y, 200, 200};
                 input.rec = Rectangle{mouse.x+10, mouse.y+10, input.rec.width, input.rec.height};
                 fill_button = Rectangle{mouse.x+input.rec.width + 10, mouse.y+10, fill_button.width, fill_button.height};
@@ -386,29 +414,26 @@ struct StateMenu {
         if (IsKeyPressed(KEY_Q)){
             select = !select;
             if (select) {
-                auto [a,b] = find_pos_ij();
-                s_pos_i = a;
-                s_pos_j = b;
+                auto [i,j] = find_pos_ij(a);
+                s_pos_i = i;
+                s_pos_j = j;
             }
         }
         if (!select) {
-            if (IsKeyPressed(KEY_C)){
-                for (size_t i = 0; i != HEIGHT_N; ++i){
-                    for (size_t j = 0; j != WIDTH_N; ++j){
-                        auto pos = (i * WIDTH_N) + j;
-                        a.field[pos].selected = false;
-                    }
-                }
-            }
+            if (IsKeyPressed(KEY_C)) a.select_clear();
             return;
         }
-        auto [e_pos_i, e_pos_j] = find_pos_ij();
-        size_t idiff = e_pos_i - s_pos_i;
-        size_t jdiff = e_pos_j - s_pos_j;
-        size_t h = 0;
+        auto [e_pos_i, e_pos_j] = find_pos_ij(a);
+        bool is_g_e = s_pos_i > e_pos_i;
+        bool js_g_e = s_pos_j > e_pos_j;
+
+        ssize_t idiff = is_g_e ?  s_pos_i - e_pos_i : e_pos_i - s_pos_i;
+        ssize_t jdiff = js_g_e ?  s_pos_j - e_pos_j : e_pos_j - s_pos_j;
+        ssize_t h = 0;
+        a.select_clear();
         do {
-            for (size_t i = 0; i != jdiff; ++i)
-                a.field[((s_pos_i + h) * WIDTH_N) + (s_pos_j + i)].selected = true;
+            for (ssize_t i = 0; i != jdiff; ++i)
+                a.field[((s_pos_i + (is_g_e ? -h : +h)) * CELL_FIELD_WIDTH) + (s_pos_j + (js_g_e ? -i : +i))].selected = true;
         } while(h++ != idiff);
     }
 };
@@ -427,15 +452,15 @@ int main(){
     });
 
     InputMenu im_state_dump(a, [](auto& im){
-        auto filename = im.input.s;
+        auto filename = PATH + im.input.s;
         std::ofstream f(filename);
         if (!f.is_open()) std::abort();
         size_t ki = 0;
         size_t kj = 0;
         bool s = false;
-        for (size_t i = 0; i < HEIGHT_N; ++i){
-            for (size_t j = 0; j < WIDTH_N; ++j) {
-                auto pos = (i * WIDTH_N) + j;
+        for (size_t i = 0; i < WIN_HEIGHT; ++i){
+            for (size_t j = 0; j < WIN_WIDTH; ++j){
+                auto pos = ((im.a.win_i + i) * CELL_FIELD_WIDTH) + (im.a.win_j + j);
                 if (im.a.field[pos].selected){
                     if (!s) s = true;
                     f << ki << '/' << kj << '/' << state_str[im.a.field[pos].get_state()] << '.';
@@ -447,7 +472,7 @@ int main(){
     });
 
     InputMenu im_state_import(a, [](auto& im){
-        auto filename = im.input.s;
+        auto filename = PATH + im.input.s;
         std::ifstream f(filename);
         if (!f.is_open()) std::abort();
         char c{};
@@ -469,7 +494,7 @@ int main(){
             } else if (c == '.'){
                 for (size_t k = 0, e = std::size(state_str); k != e; ++k){
                     if (s == state_str[k]) {
-                        im.a.field[((im.active_pos_i + pos_i) * WIDTH_N) + (im.active_pos_j + pos_j)].state = (State)k;
+                        im.a.field[((im.active_pos_i + pos_i) * CELL_FIELD_WIDTH) + (im.active_pos_j + pos_j)].state = (State)k;
                         break;
                     }
                 }
@@ -494,7 +519,7 @@ int main(){
         EndTextureMode();
         return result;
     }();
-    
+
     auto is_active = [&]{
         return (sm.active || im.active || im_state_dump.active || im_state_import.active);
     };
@@ -506,9 +531,9 @@ int main(){
         BeginDrawing();
             ClearBackground(WHITE);
             DrawTextureRec(grid.texture, {0, 0, (float)grid.texture.width, -(float)grid.texture.height}, {0, 0}, WHITE);
-            for (size_t i = 0; i < HEIGHT_N; ++i){
-                for (size_t j = 0; j < WIDTH_N; ++j){
-                    auto pos = (i * WIDTH_N) + j;
+            for (size_t i = 0; i < WIN_HEIGHT; ++i){
+                for (size_t j = 0; j < WIN_WIDTH; ++j){
+                    auto pos = ((a.win_i + i) * CELL_FIELD_WIDTH) + (a.win_j + j);
                     auto rec = Rectangle{float(j * FIELD_WIDTH), float(i * FIELD_HEIGHT), FIELD_WIDTH, FIELD_HEIGHT};
                     if (!is_active() && CheckCollisionPointRec(GetMousePosition(), rec) && (pressed ? IsMouseButtonPressed(0) : IsMouseButtonDown(0)))
                         a.field[pos].set_state(sm.state);
@@ -516,12 +541,14 @@ int main(){
                     draw_figure_by_state(a.field[pos].get_state(), rec, FIELD_WIDTH/2);
                 }
             }
-            if (!is_active() && IsKeyPressed(KEY_N))  a.next();
+            if (!is_active() && IsKeyPressed(KEY_S))  a.next();
+            if (!is_active() && IsKeyDown(KEY_N))  a.next();
             if (!(im.active || im_state_dump.active || im_state_import.active)) sm.draw();
             if (!(sm.active || im_state_dump.active || im_state_import.active)) im.handle(KEY_F);
             if (!(sm.active || im.active || im_state_import.active)) im_state_dump.handle(KEY_D);
             if (!(sm.active || im.active || im_state_dump.active)) im_state_import.handle(KEY_I);
             state_menu.handle();
+            a.update_win_pos();
             DrawFPS(0,0);
         EndDrawing();
     }
