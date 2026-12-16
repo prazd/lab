@@ -578,7 +578,7 @@ void M68K::tick(BUS& bus){
             } else if (di.ea_mode_src == AddressRegisterDirectMode) {
                 operand_a_l = aregs[di.ea_reg_src] & di.mask; di.ready_src = true;
             } else {
-                 fill_prefetch_before_ea_calc(di.ea_mode_src, di.opsz);
+//                 fill_prefetch_before_ea_calc(di.ea_mode_src, di.opsz);
                  fill_ea(di,true);
              }
         } else if (di.src_type == OT_IMM) {
@@ -852,7 +852,7 @@ bool M68K::is_cond(M68K::ConditionCode cc) {
 }
 
 void M68K::fill_prefetch_before_ea_calc(AddressMode am, OperandSize opsz) {
-    if (am == AbsoluteLong && (am == Immediate && opsz == LONG))
+    if (am == AbsoluteLong || (am == Immediate && opsz == LONG))
         fill_prefetch_req_back();
 }
 
@@ -1233,13 +1233,13 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
                 fill_exception(EV_ZeroDivide);
                 break;
             }
-            auto res1 = ((int)dregs[di.r_dst] / (short)operand_a_l);
-            auto res2 = ((int)dregs[di.r_dst] % (short)operand_a_l);
+            int res1 = ((int)dregs[di.r_dst] / (short)(operand_a_l & di.mask));
+            int res2 = ((int)dregs[di.r_dst] % (short)(operand_a_l & di.mask));
             set_sreg(Carry,   0);
-            set_sreg(Negative, res1 & di.sign_bit);
             set_sreg(Zero,      (res1 & di.mask) == 0);
-            set_sreg(Overflow,  res1 > std::numeric_limits<short>::max() || res1 < std::numeric_limits<short>::min());
-            dst_value = get_sreg(Overflow) ? dregs[di.r_dst] : (res2 << 16) | res1;
+            set_sreg(Overflow,  (res1 > std::numeric_limits<short>::max() || res1 < std::numeric_limits<short>::min())); // TODO: check bug == min
+            set_sreg(Negative, (res1 & di.sign_bit) || get_sreg(Overflow));
+            dregs[di.r_dst] = get_sreg(Overflow) ? dregs[di.r_dst] : (((unsigned)(res2 & 0xffff) << 16) | (res1 & 0xffff));
             break;
         }
 
@@ -1248,13 +1248,13 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
                 fill_exception(EV_ZeroDivide);
                 break;
             }
-            auto res1 = (dregs[di.r_dst] / (unsigned short)operand_a_l);
-            auto res2 = (dregs[di.r_dst] % (unsigned short)operand_a_l);
+            auto res1 = (dregs[di.r_dst] / operand_a_l);
+            auto res2 = (dregs[di.r_dst] % operand_a_l);
             set_sreg(Carry,   0);
-            set_sreg(Negative, res1 & di.sign_bit);
             set_sreg(Zero,      (res1 & di.mask) == 0);
             set_sreg(Overflow,  res1 > std::numeric_limits<unsigned short>::max());
-            dst_value = get_sreg(Overflow) ? dregs[di.r_dst] : (res2 << 16) | res1;
+            set_sreg(Negative, (res1 & di.sign_bit) || get_sreg(Overflow));
+            dregs[di.r_dst] = get_sreg(Overflow) ? dregs[di.r_dst] : ((unsigned)(res2 & 0xffff) << 16) | (res1 & 0xffff);
             break;
         }
 
@@ -1526,11 +1526,12 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
             break;
         }
         case MOVEQ: {
-            dregs[di.r_dst] = sign_extend_to_l((unsigned char)di.d_l);
+            auto res = sign_extend_to_l((unsigned char)di.d_l);
             set_sreg(Carry,   0);
             set_sreg(Overflow,  0);
-            set_sreg(Negative, dregs[di.r_dst] & di.sign_bit);
-            set_sreg(Zero, (dregs[di.r_dst] & di.mask) == 0);
+            set_sreg(Negative, res & di.sign_bit);
+            set_sreg(Zero, (res & di.mask) == 0);
+            dst_value = res;
             break;
         }
         case MULS: {
@@ -2538,10 +2539,12 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .r_dst = reg,
             .ea_src = (unsigned char)(val & 0x3f),
             .i_sz = 2, // TODO: check
+            .opsz = WORD,
             .src_type = OT_EA,
             .dst_type = OT_DREG, // TODO: check
             .ea_reg_src = ea_reg,
             .ea_mode_src = am,
+            .sreg_only = true,
         };
     }
 
@@ -2551,11 +2554,13 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .i = DIVU,
             .r_dst = reg,
             .ea_src = (unsigned char)(val & 0x3f),
+            .opsz = WORD,
             .i_sz = 2, // TODO: check
             .src_type = OT_EA,
             .dst_type = OT_DREG,
             .ea_reg_src = ea_reg,
             .ea_mode_src = am,
+            .sreg_only = true,
         };
     }
 
