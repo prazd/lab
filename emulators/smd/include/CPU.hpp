@@ -121,14 +121,13 @@ struct M68K {
         return op;
     }
     // TODO: groups - https://github.com/larsbrinkhoff/m68k-microcode/blob/master/doc/Yacht.txt#L1543C1-L1556C81
-    inline void fill_exception(ExceptionVector ev){
+    inline void fill_exception(ExceptionVector ev, unsigned saved_pc){
         iops_q.clear();
         auto prev_sreg = sreg;
         auto ssw = gen_ssw();
         set_sreg(SupervisorMode, true);
         set_sreg(TraceMode1, false);
         SP-=4;
-        unsigned saved_pc = opcode_pc;
 // TODO: check
 //        if (!((!di.ready_src && di.ea_mode_src == AddressRegisterIndirectPreDecMode) ||
 //        (di.ea_mode_dst == AddressRegisterIndirectPreDecMode)))

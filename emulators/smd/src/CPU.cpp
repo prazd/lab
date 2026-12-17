@@ -800,7 +800,7 @@ void M68K::tick(BUS& bus){
         was_exception = true;
         iops_q.clear();
         prefetch_q.clear();
-        fill_exception(exception_vector);
+        fill_exception(exception_vector, opcode_pc);
     }
     if (iops_q.empty()){
         instruction_finish = true;
@@ -1147,14 +1147,26 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
         }
         case CHK: {
             // TODO: TRAP https://github.com/larsbrinkhoff/m68k-microcode/blob/master/doc/Yacht.txt#L819C50-L838C75
-            auto val = sign_extend_to_l((unsigned short)(dregs[di.r_src] & 0xffff));
-            // TODO: check - https://github.com/larsbrinkhoff/m68k-microcode/blob/master/doc/Yacht.txt#L816
-            bool is_neg = val & 0x80'00'00'00;
-            if (is_neg || val > operand_a_l){
-//   https://github.com/larsbrinkhoff/m68k-microcode/blob/master/doc/Yacht.txt#L830
-                if (is_neg) iop_push_nops(1);
-                fill_exception(EV_CheckInstruction);
+            auto a = (short)(operand_a_l & di.mask);
+            auto b = (short)(operand_b_l & di.mask);
+            bool is_neg = b & di.sign_bit;
+
+            // TODO: check
+            set_sreg(Carry, 0);
+            set_sreg(Overflow, 0);
+            set_sreg(Zero, 0);
+            if (is_neg){
+                //   https://github.com/larsbrinkhoff/m68k-microcode/blob/master/doc/Yacht.txt#L830
+                iop_push_nops(1);
+                set_sreg(Negative, 1);
+                fill_exception(EV_CheckInstruction, opcode_pc + di.i_sz);
+            } else if (b > a) {
+                set_sreg(Negative, 0);
+                fill_exception(EV_CheckInstruction, opcode_pc + di.i_sz);
+            } else {
+                set_sreg(Negative, b & di.sign_bit);
             }
+            // TODO: check - https://github.com/larsbrinkhoff/m68k-microcode/blob/master/doc/Yacht.txt#L816
             break;
         }
         case CLR: {
@@ -1230,7 +1242,7 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
 
         case DIVS: {
             if (!operand_a_l){
-                fill_exception(EV_ZeroDivide);
+                fill_exception(EV_ZeroDivide, opcode_pc);
                 break;
             }
             int res1 = ((int)dregs[di.r_dst] / (short)(operand_a_l & di.mask));
@@ -1245,7 +1257,7 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
 
         case DIVU: {
             if (!operand_a_l){
-                fill_exception(EV_ZeroDivide);
+                fill_exception(EV_ZeroDivide, opcode_pc);
                 break;
             }
             auto res1 = (dregs[di.r_dst] / operand_a_l);
@@ -1306,7 +1318,7 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
         }
 
         case ILLEGAL: {
-            fill_exception(EV_IllegalInstruction);
+            fill_exception(EV_IllegalInstruction, opcode_pc);
             break;
         }
         case JMP: {
@@ -1854,11 +1866,11 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
             break;
         }
         case TRAP:{
-            fill_exception((ExceptionVector)(0x20 + di.d1_b)); // TODO: check
+            fill_exception((ExceptionVector)(0x20 + di.d1_b), opcode_pc); // TODO: check
             break;
         }
         case TRAPV:{
-            if (get_sreg(Overflow)) fill_exception(EV_TRAPV);
+            if (get_sreg(Overflow)) fill_exception(EV_TRAPV, opcode_pc);
             break;
         }
 
@@ -1885,7 +1897,7 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
 
         case ANDItoSR: {
             if (!get_sreg(SupervisorMode)){
-                fill_exception(EV_PrivilegeViolation);
+                fill_exception(EV_PrivilegeViolation, opcode_pc);
                 handled_exception = true;
                 break;
             }
@@ -1896,7 +1908,7 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
 
         case EORItoSR: {
             if (!get_sreg(SupervisorMode)){
-                fill_exception(EV_PrivilegeViolation);
+                fill_exception(EV_PrivilegeViolation, opcode_pc);
                 handled_exception = true;
                 break;
             }
@@ -1912,7 +1924,7 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
                 else if (di.ea_mode_src == AddressRegisterIndirectPreDecMode)
                     aregs[di.ea_reg_src] += di.opsz;
                 handled_exception = true;
-                fill_exception(EV_PrivilegeViolation);
+                fill_exception(EV_PrivilegeViolation, opcode_pc);
                 break;
             }
             sreg = operand_a_l & di.mask;
@@ -1922,7 +1934,7 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
 
         case MOVEUSP: {
             if (!get_sreg(SupervisorMode)){
-                fill_exception(EV_PrivilegeViolation);
+                fill_exception(EV_PrivilegeViolation, opcode_pc);
                 break;
             }
             if (di.opmode)
@@ -1934,7 +1946,7 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
 
         case ORItoSR: {
             if (!get_sreg(SupervisorMode)){
-                fill_exception(EV_PrivilegeViolation);
+                fill_exception(EV_PrivilegeViolation, opcode_pc);
                 break;
             }
             sreg |= (di.d_l);
@@ -1944,7 +1956,7 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
 
         case RESET: {
             if (!get_sreg(SupervisorMode)){
-                fill_exception(EV_PrivilegeViolation);
+                fill_exception(EV_PrivilegeViolation, opcode_pc);
                 break;
             }
             fill_bus_read_req(EV_ResetInitialSSP, BRD_SSP_H, WORD);
@@ -1956,7 +1968,7 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
 
         case RTE: {
             if (!get_sreg(SupervisorMode)){
-                fill_exception(EV_PrivilegeViolation);
+                fill_exception(EV_PrivilegeViolation, opcode_pc);
                 break;
             }
             fill_bus_read_req(ssp, BRD_SREG, WORD);
@@ -1968,7 +1980,7 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
 
         case STOP:{
             if (!get_sreg(SupervisorMode)){
-                fill_exception(EV_PrivilegeViolation);
+                fill_exception(EV_PrivilegeViolation, opcode_pc);
                 break;
             }
             // TODO: check
@@ -2405,7 +2417,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
         unsigned char reg = (val >> 9) & 0x7;
         return {
             .i = CHK,
-            .r_src = reg,
+            .r_dst = reg,
             .opsz = WORD,
             .ea_src = (unsigned char)(val & 0x3f),
             .i_sz = (unsigned char)(2 + ea_i_sz(val & 0x3f, WORD)),
@@ -2413,6 +2425,7 @@ M68K::DecodedInfo M68K::decode(unsigned short val) {
             .dst_type = OT_DREG,
             .ea_reg_src = ea_reg,
             .ea_mode_src = am,
+            .sreg_only = true,
         };
     }
 

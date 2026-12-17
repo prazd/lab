@@ -247,6 +247,7 @@ std::string_view t_str[] = {
     TD"ORItoCCR.json", TD"ORItoSR.json", TD"EORItoSR.json", TD"ANDItoSR.json",
     TD"MOVE.q.json",
     TD"DIVU.json", TD"DIVS.json",
+    TD"CHK.json",
 };
 
 #define GREEN_TC "\033[32m"
@@ -305,10 +306,10 @@ int main(){
     BUS bus;
     // TODO: finish
 #if 1
-    auto [_, res] = test_m68k_instruction("/Users/prazd/Desktop/dev/m68000/v1/DIVU.json",cpu, bus);
+    auto [_, res] = test_m68k_instruction("/Users/prazd/Desktop/dev/m68000/v1/CHK.json",cpu, bus);
     std::cout << res;
 #else
-    auto [_, res] = test_m68k_instruction_list("/Users/prazd/Desktop/dev/m68000/v1/DIVS.json",cpu, bus, std::array<int,1>{14});
+    auto [_, res] = test_m68k_instruction_list("/Users/prazd/Desktop/dev/m68000/v1/CHK.json",cpu, bus, std::array<int,1>{4});
     std::cout << res;
 #endif
 
