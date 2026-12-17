@@ -123,13 +123,12 @@ struct Automata {
             bool is_norm_signal = (down == T01A || up == T03A || left == T00A || right == T02A);
             bool is_inactive_norm_signal = (down == T01 || up == T03 || left == T00 || right == T02);
             auto is_active_confluent = [](State s){return (s == C01 || s == C11);};
+            bool is_inactive_t_input = (left == T00 || down == T01 || right == T02 || up == T03);
 
-            // TODO: test
-            bool t_down_confluent_check = (is_active_confluent(right) || is_active_confluent(up) || is_active_confluent(left));
-            bool t_up_confluent_check = (is_active_confluent(down) || is_active_confluent(right) || is_active_confluent(left));
+            bool t_down_confluent_check =  (is_active_confluent(right) || is_active_confluent(up) || is_active_confluent(left));
+            bool t_up_confluent_check =    (is_active_confluent(down) || is_active_confluent(right) || is_active_confluent(left));
             bool t_right_confluent_check = (is_active_confluent(down) || is_active_confluent(up) || is_active_confluent(left));
-            bool t_left_confluent_check = (is_active_confluent(down) || is_active_confluent(up) || is_active_confluent(right));
-    
+            bool t_left_confluent_check =  (is_active_confluent(down) || is_active_confluent(up) || is_active_confluent(right));
  
             switch (current) {
                 case U:    return is_signal ? S : U;
@@ -171,13 +170,13 @@ struct Automata {
                 if (current == T12A && t_left_confluent_check) return T12A;
                 return is_spec_signal ? (State)(current): (State)(current-4);
             } else if (std::any_of(std::begin(confluent), std::end(confluent), [current](auto el){return el == current;})){
-                // TODO: debug
                 if (is_spec_signal) return U;
                 switch(current){
-                    case C00: return (!is_norm_signal || is_inactive_norm_signal) ? C00 : C10;
-                    case C10: return (!is_norm_signal || is_inactive_norm_signal) ? C01 : C11;
-                    case C11: return (!is_norm_signal || is_inactive_norm_signal) ? C10 : C11;
-                    case C01: return (!is_norm_signal || is_inactive_norm_signal) ? C00 : C10;            
+                    case C00: return (is_norm_signal && !is_inactive_t_input) ? C10 : C00;
+                    case C01: return (is_norm_signal && !is_inactive_t_input) ? C10 : C00;
+                    case C10: 
+                    case C11: 
+                        return (is_norm_signal && !is_inactive_t_input) ? C11 : C01;
                 }
             }
             return current;
@@ -527,7 +526,7 @@ int main(){
     bool pressed = false;
     SetTargetFPS(60);
     while(!WindowShouldClose()){
-        if (IsKeyPressed(KEY_P)) pressed = !pressed;
+        if (!is_active() && IsKeyPressed(KEY_P)) pressed = !pressed;
         BeginDrawing();
             ClearBackground(WHITE);
             DrawTextureRec(grid.texture, {0, 0, (float)grid.texture.width, -(float)grid.texture.height}, {0, 0}, WHITE);
