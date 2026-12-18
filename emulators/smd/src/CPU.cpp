@@ -756,8 +756,14 @@ void M68K::tick(BUS& bus){
                     }
 
                     case BRD_SREG:{
-                        sreg &= 0xffe0;
-                        sreg |= bus.m68k_get() & 0x1f;
+                        sreg = bus.m68k_get();
+                        sreg &= constants::SREG_MASK;
+                        break;
+                    }
+                    case BRD_SREG_USER:{
+                        sreg &= 0xff00;
+                        sreg |= bus.m68k_get() & 0xff;
+                        sreg &= constants::SREG_MASK;
                         break;
                     }
                 }
@@ -1736,7 +1742,7 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
         }
 
         case RTR: {
-            fill_bus_read_req(SP, BRD_SREG, WORD);
+            fill_bus_read_req(SP, BRD_SREG_USER, WORD); // TODO: check
             fill_bus_read_req(SP + 2, BRD_PC_H, WORD);
             fill_bus_read_req(SP + 4, BRD_PC_L, WORD);
             SP += 6;
@@ -1866,11 +1872,14 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
             break;
         }
         case TRAP:{
-            fill_exception((ExceptionVector)(0x20 + di.d1_b), opcode_pc); // TODO: check
+            fill_trap((ExceptionVector)(di.d1_b), opcode_pc + di.i_sz); // TODO: check
             break;
         }
         case TRAPV:{
-            if (get_sreg(Overflow)) fill_exception(EV_TRAPV, opcode_pc);
+            if (get_sreg(Overflow)){
+                exception = true;
+                fill_exception(EV_TRAPV, opcode_pc);
+            }
             break;
         }
 
@@ -1968,13 +1977,14 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
 
         case RTE: {
             if (!get_sreg(SupervisorMode)){
-                fill_exception(EV_PrivilegeViolation, opcode_pc);
+                exception = true;
+                fill_exception(EV_PrivilegeViolation, opcode_pc + di.i_sz);
                 break;
             }
-            fill_bus_read_req(ssp, BRD_SREG, WORD);
-            fill_bus_read_req(ssp+2, BRD_PC_H, WORD);
-            fill_bus_read_req(ssp+4, BRD_PC_L, WORD);
-            ssp+=6;
+            fill_bus_read_req(SP, BRD_SREG, WORD);
+            fill_bus_read_req(SP+2, BRD_PC_H, WORD);
+            fill_bus_read_req(SP+4, BRD_PC_L, WORD);
+            SP+=6;
             break;
         }
 

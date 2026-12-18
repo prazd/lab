@@ -248,6 +248,8 @@ std::string_view t_str[] = {
     TD"MOVE.q.json",
     TD"DIVU.json", TD"DIVS.json",
     TD"CHK.json",
+    TD"TRAP.json", TD"TRAPV.json",
+    TD"RTE.json"
 };
 
 #define GREEN_TC "\033[32m"
@@ -278,6 +280,7 @@ auto file_list(std::string_view sv){
 // TODO: mem error:8 addr:5585716 current:201 expected:0 src_type:OT_DREG dst_type:OT_EA Failed:250 MOVEP
 // TODO: mem error:11 addr:11802741 current:101 expected:0 src_type:OT_EA dst_type:OT_EA Failed:511 MOVE
 // TODO: d4 current:3248816129 expected:3594990973 Failed:0 DIVU
+//  sr current:33563 expected:8475 Failed:0 RTR
 int main(){
 #if 0
     auto fl = file_list("/Users/prazd/Desktop/dev/m68000/v1/");
@@ -306,10 +309,10 @@ int main(){
     BUS bus;
     // TODO: finish
 #if 1
-    auto [_, res] = test_m68k_instruction("/Users/prazd/Desktop/dev/m68000/v1/CHK.json",cpu, bus);
+    auto [_, res] = test_m68k_instruction("/Users/prazd/Desktop/dev/m68000/v1/DIVU.json",cpu, bus);
     std::cout << res;
 #else
-    auto [_, res] = test_m68k_instruction_list("/Users/prazd/Desktop/dev/m68000/v1/CHK.json",cpu, bus, std::array<int,1>{4});
+    auto [_, res] = test_m68k_instruction_list("/Users/prazd/Desktop/dev/m68000/v1/RTE.json",cpu, bus, std::array<int,1>{1});
     std::cout << res;
 #endif
 

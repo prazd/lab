@@ -149,6 +149,21 @@ struct M68K {
         iops_q.push_back({.iop = InstNextPrefetch});
     }
 
+    inline void fill_trap(ExceptionVector ev, unsigned saved_pc){
+        iops_q.clear();
+        auto prev_sreg = sreg;
+        auto ssw = gen_ssw();
+        set_sreg(SupervisorMode, true);
+        set_sreg(TraceMode1, false);
+        SP-=4;
+        fill_bus_write_req(SP, saved_pc, LONG);
+        SP-=2;
+        fill_bus_write_req(SP, prev_sreg, WORD);
+        fill_bus_read_req((0x20 + ev) * 4, BRD_PC_H, LONG);
+        iops_q.push_back({.iop = InstNextPrefetch});
+        iops_q.push_back({.iop = InstNextPrefetch});
+    }
+
     enum AddressMode: unsigned char{
         Unknown,
         DataRegisterDirectMode,
@@ -280,7 +295,7 @@ struct M68K {
         BRD_SSP_L,
         BRD_SSP_H,
         BRD_SREG,
-
+        BRD_SREG_USER,
     };
 
     inline FunctionCode to_fc(bool is_prefetched){
@@ -478,7 +493,6 @@ struct M68K {
             }
             case BRA:
             case BSR:
-            case RTE:
             case ILLEGAL:
             case JMP:
             case JSR:{
@@ -523,6 +537,20 @@ struct M68K {
                 pc-=2;
                 FILL_PREFETCH(is_back)
                 FILL_PREFETCH(is_back)
+                break;
+            }
+            case RTE:{
+                if (!exception) {
+                    prefetch_q.clear();
+                    iops_q.push_back({.iop = InstNextPrefetch});
+                    iops_q.push_back({.iop = InstNextPrefetch});
+                }
+                break;
+            }
+            case TRAPV:{
+                if (!exception){
+                    iops_q.push_back({.iop = InstNextPrefetch});
+                }
                 break;
             }
             case RTR:
