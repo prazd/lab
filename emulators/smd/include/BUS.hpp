@@ -82,4 +82,9 @@ struct BUS {
         }
     }
 };
+
+// TODO
+struct VRAM_BUS {
+    static inline unsigned char mem[1 << 16]{};
+};
 #endif
