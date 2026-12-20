@@ -1,6 +1,7 @@
 #ifndef SEGAMEGADRIVE_VDP_H
 #define SEGAMEGADRIVE_VDP_H
 #include "raylib.h"
+#include "BUS.hpp"
 struct VDP{
     enum ModeRegister1{
         MR1_DE=0,
@@ -9,7 +10,6 @@ struct VDP{
         MR1_IE1=4,
         MRR1_L=5
     };
-    unsigned char mode_reg_1{};
     enum ModeRegister2{
         MR2_M5=2,
         MR2_M2=3,
@@ -18,15 +18,11 @@ struct VDP{
         MR2_DE=6,
         MR2_VR=7,
     };
-    unsigned char mode_reg_2{};
-
     enum ModeRegister3{
         MR3_HS=0, // (1 0) - HS1-HS2
         MR3_VS=2,
         MR3_IE=3
     };
-    unsigned char mode_reg_3{};
-
     enum ModeRegister4{
         // +HS1-HS2 (
         MR4_RS0=2,
@@ -37,8 +33,6 @@ struct VDP{
         MR5_VS=6,
         MR5_RS1=7,
     };
-    unsigned char mode_reg_4{};
-
     enum StatusRegister{
         SR_PAL=0,
         SR_DMA=1,
@@ -51,23 +45,31 @@ struct VDP{
         SR_F=8,
         SR_E=9,
     };
-    unsigned short status_register{};
 
-    unsigned char plane_a_name_table{};
-    unsigned char window_name_table{};
-    unsigned char plane_b_name_table{};
-    unsigned char sprite_name_table{};
-    unsigned char background_color{};
-    unsigned char horizontal_interrupt{};
-    unsigned char horizontal_scroll_data_location{};
-    unsigned char increment_value{};
-    unsigned char plane_size{};
-    unsigned char window_plane{};
-    unsigned short dma_length{};
-    // TODO: check
-    unsigned short dma_source1{};
-    unsigned char dma_source2{};
-
+    enum Regs {
+        R_Mode1 = 0,
+        R_Mode2 = 1,
+        R_PlaneANameTable = 2,
+        R_WindowNameTable = 3,
+        R_PlaneBNameTable = 4,
+        R_SpriteTable = 5,
+        R_SpritePatternBase = 6,
+        R_BackgroundColor = 7,
+        R_HInterruptCounter = 0xa,
+        R_Mode3 = 0xb,
+        R_Mode4 = 0xc,
+        R_HScrollDataTable = 0xd,
+        R_NametablePatternBase=0xe,
+        R_AutoIncrement=0xf,
+        R_PlaneSize=0x10,
+        R_WindowPlaneHPos=0x11,
+        R_WindowPlaneVPos=0x12,
+        R_DMA_LengthLow=0x13,
+        R_DMA_LengthHigh=0x14,
+        R_DMA_SourceLow=0x15,
+        R_DMA_SourceMid=0x16,
+        R_DMA_SourceHigh=0x17,
+    };
 
     unsigned char cram[1 << 7]{};
     unsigned char vsram[80]{};
@@ -79,6 +81,37 @@ struct VDP{
         unsigned char b = (((v >> 8) & 0xe) << 4);
         return Color{r,g,b,0xff};
     }
+
+    enum RAMCommand{
+        CMD_VRAM_Read = 0,
+        CMD_VRAM_Write = 1,
+        CMD_CRAM_Write = 3,
+        CMD_VSRAM_Read = 4,
+        CMD_VSRAM_Write = 5,
+        CMD_CRAM_Read = 8,
+        CMD_VRAM_Write_and_DMA = 33,
+        CMD_CRAM_Write_and_DMA = 35,
+        CMD_VSRAM_Write_and_DMA = 37,
+        CMD_VRAM_Copy_and_DMA = 48,
+    };
+
+    void update_vdp_ram(BUS& bus, unsigned val){
+        auto cmd = (((val >> 4) & 0xf) << 2) | ((val >> 30) & 0x3);
+        switch (cmd) {
+            // TODO:
+            case CMD_VRAM_Read: break;
+            case CMD_VRAM_Write: break;
+            case CMD_CRAM_Write: break;
+            case CMD_VSRAM_Read: break;
+            case CMD_VSRAM_Write: break;
+            case CMD_CRAM_Read: break;
+            case CMD_VRAM_Write_and_DMA: break;
+            case CMD_CRAM_Write_and_DMA: break;
+            case CMD_VSRAM_Write_and_DMA: break;
+            case CMD_VRAM_Copy_and_DMA: break;
+        }
+    }
+
     // TODO:  Programming VDP registers, Accessing VDP RAM
 };
 

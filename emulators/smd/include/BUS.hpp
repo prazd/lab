@@ -2,8 +2,45 @@
 #define SMD_BUS_HPP
 #include <cassert>
 #include <vector>
+#include "Simple.hpp"
 #include "Constants.hpp"
 struct BUS {
+    static inline unsigned char vram[1 << 16]{};
+    unsigned short vdp_word{};
+    unsigned char result{};
+
+    struct VDPWriteData{
+        unsigned short data{};
+        unsigned short address{};
+        unsigned char code{};
+    };
+
+    unsigned short vdp_address{};
+    unsigned char vdp_code{};
+    bool read_vdp_addr = false;
+
+    VDPWriteData next_to_w_buffer{};
+    bool vdp_w_in_progress = false;
+
+    SimpleDequeT<VDPWriteData, 4> vdp_w_buffer{};
+
+    unsigned char vram_regs[23]{};
+
+    void update_vdp_registers(unsigned short val){
+        auto index = (val >> 8) & 0x1f;
+        vram_regs[index] = (val & 0xff);
+    }
+
+    inline void vdp_write(VDPWriteData vwd){
+        if (vdp_w_buffer.size() != 4)
+            vdp_w_buffer.push_front(vwd);
+        else {
+            next_to_w_buffer = vwd;
+            vdp_w_in_progress = true;
+            dtack = true;
+        }
+    }
+
 #if DEBUG_MODE
     std::vector<unsigned char> m68kmem;
 #else
@@ -16,6 +53,7 @@ struct BUS {
     unsigned short m68k_data{};
     unsigned char  z80_data{};
     unsigned char tick_count{};
+    bool dtack = false;
     BUS(){
 #if DEBUG_MODE
         m68kmem.resize(1 << 24);
@@ -26,15 +64,37 @@ struct BUS {
 
     inline void m68k_r_req(unsigned addr, Mode m){
         address = addr & 0x00ffffff;
+// TODO
+//        if (addr == constants::VDP_CONTROL_PORT) {
+//            dtack = true;
+//        }
         tick_count = 4;
         r_in_progress = true;
         memsrc = M68Km;
         mode = m;
     }
+
     inline void m68k_w_req(unsigned addr, unsigned short data, Mode m){
 #if DEBUG_MODE
         assert(!(address & 1));
 #endif
+        if (addr == constants::VDP_CONTROL_PORT) {
+            if ((data >> 13) == 0x2) {update_vdp_registers(data);return;}
+            if (!read_vdp_addr){
+                vdp_address = data & 0x3fff;
+                vdp_code = (data >> 14) & 0x3;
+                read_vdp_addr = true;
+                return;
+            } else {
+                vdp_address |= ((data & 0x3) << 14);
+                vdp_code |= (((data >> 4) & 0xf) << 2);
+                read_vdp_addr = false;
+                return;
+            }
+        } else if (addr == constants::VDP_DATA_PORT){
+            vdp_write({data, vdp_address, vdp_code});
+            return;
+        }
         address = addr & 0x00ffffff;
         m68k_data = data;
         memsrc = M68Km;
@@ -42,7 +102,9 @@ struct BUS {
         w_in_progress = true;
         mode = m;
     }
+
     inline void tick(){
+// TODO: dtack
         if (tick_count){
             --tick_count;
             // TODO: DTACK logic
@@ -81,10 +143,5 @@ struct BUS {
                 return m68k_data;
         }
     }
-};
-
-// TODO
-struct VRAM_BUS {
-    static inline unsigned char mem[1 << 16]{};
 };
 #endif
