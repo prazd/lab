@@ -1,8 +1,11 @@
-#include "raylib.h"
-#include "VDP.hpp"
+#include <cassert>
 #include <string>
 #include <vector>
-int main(){
+#include "raylib.h"
+#include "VDP.hpp"
+
+
+void colors_test(){
     std::vector<std::pair<std::string, unsigned short>> colors{
             {"black",     0x0000},
             {"white",     0xeee},
@@ -38,5 +41,18 @@ int main(){
         EndDrawing();
     }
     CloseWindow();
+}
 
+void scanline_tests(){
+    auto res = VDP::generate_mem_access_step("((A~aaBSbb)*3 SS)*2");
+    std::string s;
+    for (auto el: res) s += VDP::mem_access_step_str[el];
+    assert(s == "A~aaBSbbA~aaBSbbA~aaBSbbSSA~aaBSbbA~aaBSbbA~aaBSbbSS");
+    auto res2 = VDP::generate_mem_access_step("Hssss AsaaBsbb ((A~aaBSbb)*3 AraaBSbb)*5 ~~ (s)*23 ~ (s)*11");
+    for (auto el: res2) std::cout << VDP::mem_access_step_str[el];
+}
+
+
+int main(){
+    scanline_tests();
 }

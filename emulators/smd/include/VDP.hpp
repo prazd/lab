@@ -1,6 +1,9 @@
 #ifndef SEGAMEGADRIVE_VDP_H
 #define SEGAMEGADRIVE_VDP_H
+#include <stack>
+#include <charconv>
 #include "raylib.h"
+
 #include "BUS.hpp"
 struct VDP{
     enum ModeRegister1{
@@ -71,6 +74,117 @@ struct VDP{
         R_DMA_SourceHigh=0x17,
     };
 
+
+    struct PatternTableEntry{
+        unsigned short data{};
+        inline bool is_prio(){return data & 0x8000;}
+        inline unsigned char pallete(){return (data >> 13) & 0x3;}
+        inline unsigned char is_vertical_flip(){return data & 0x1000;}
+        inline unsigned char is_horizontal_flip(){return data & 0x800;}
+        inline unsigned short tile_index(){return (data & 0x7ff);}
+    };
+
+//    https://plutiedev.com/mirror/kabuto-hardware-notes#hv-counter
+//    H40: Hssss AsaaBsbb ((A~aaBSbb)*3 AraaBSbb)*5 ~~ s*23 ~ s*11
+//    H32: Hssss AsaaBsbb ((A~aaBSbb)*3 AraaBSbb)*4 ~~ s*13 ~ s*13 ~
+    enum MemoryAccessStep{
+        MA_HScroll,
+        MA_A_NT,
+        MA_A_PatternData,
+        MA_B_NT,
+        MA_B_PatternData,
+        MA_SpriteTile,
+        MA_SpritePixelData,
+        MA_M68k_access,
+        MA_Refresh,
+    };
+
+    static constexpr char mem_access_step_str[] = {
+            'H', 'A', 'a', 'B', 'b', 'S', 's','~','r'
+    };
+
+    static inline auto generate_mem_access_step(std::string_view s) {
+        std::vector<MemoryAccessStep> res;
+        std::stack<size_t> prev_counter;
+        std::stack<size_t> s_b;
+        size_t counter = 0;
+        ssize_t last_i = 0;
+        for (ssize_t i = 0, e = s.size(); i != e; ++i) {
+            switch (s[i]) {
+                    case 'H': {
+                        res.push_back(MA_HScroll);
+                        break;
+                    }
+                    case 'A': {
+                        res.push_back(MA_A_NT);
+                        break;
+                    }
+                    case 'a': {
+                        res.push_back(MA_A_PatternData);
+                        break;
+                    }
+                    case 'B': {
+                        res.push_back(MA_B_NT);
+                        break;
+                    }
+                    case 'b': {
+                        res.push_back(MA_B_PatternData);
+                        break;
+                    }
+                    case 'S': {
+                        res.push_back(MA_SpriteTile);
+                        break;
+                    }
+                    case 's': {
+                        res.push_back(MA_SpritePixelData);
+                        break;
+                    }
+                    case '~': {
+                        res.push_back(MA_M68k_access);
+                        break;
+                    }
+                    case 'r': {
+                        res.push_back(MA_Refresh);
+                        break;
+                    }
+                    case '(': {
+                        prev_counter.push(counter);
+                        counter = 0;
+                        s_b.push(i);
+                        break;
+                    }
+                    case ')': {
+                        last_i = s_b.top(); s_b.pop();
+                        if (!prev_counter.empty()){
+                            counter = prev_counter.top(); prev_counter.pop();
+                        }
+                        break;
+                    }
+                    case '*': {
+                        auto begin = s.data() + i + 1;
+                        auto end = begin;
+                        size_t inc = 0;
+                        while (!(end == s.data() + s.size() || *end == ' ' || (*end < '0' || *end > '9'))) {++end; ++inc;}
+                        size_t c = 0;
+                        std::from_chars(begin, end, c);
+                        ++counter;
+                        if (counter == c) {
+                            counter = 0;
+                            i += inc;
+                        } else {
+                            i = last_i-1;
+                        }
+                        break;
+                    }
+                    default:
+                        break;
+                }
+            }
+
+        return res;
+    }
+
+
     unsigned char cram[1 << 7]{};
     unsigned char vsram[80]{};
     unsigned char sat_cache[640]{};
@@ -95,20 +209,32 @@ struct VDP{
         CMD_VRAM_Copy_and_DMA = 48,
     };
 
-    void update_vdp_ram(BUS& bus, unsigned val){
-        auto cmd = (((val >> 4) & 0xf) << 2) | ((val >> 30) & 0x3);
-        switch (cmd) {
+    inline void write_w(auto mem, unsigned short address, unsigned short data){
+        mem[address] = ((data) >> 8) & 0xff;
+        mem[address + 1] = ((data)) & 0xff;
+    }
+
+    inline unsigned short read_w(auto mem, unsigned short address){
+        return (((unsigned short)mem[address] << 8) | mem[address + 1]);
+    }
+
+    inline void handle_ram_access(BUS& bus, BUS::VDPData vd){
+        switch (bus.vdp_code) {
             // TODO:
-            case CMD_VRAM_Read: break;
-            case CMD_VRAM_Write: break;
-            case CMD_CRAM_Write: break;
-            case CMD_VSRAM_Read: break;
-            case CMD_VSRAM_Write: break;
-            case CMD_CRAM_Read: break;
-            case CMD_VRAM_Write_and_DMA: break;
-            case CMD_CRAM_Write_and_DMA: break;
-            case CMD_VSRAM_Write_and_DMA: break;
-            case CMD_VRAM_Copy_and_DMA: break;
+            case CMD_VRAM_Read:   {bus.vdp_r_buffer = read_w(bus.vram, vd.address); break;}
+            case CMD_VRAM_Write:  {write_w(bus.vram, vd.address, vd.data); break;}
+            case CMD_CRAM_Write:  {write_w(cram, vd.address, vd.data); break;}
+            case CMD_VSRAM_Read:  {bus.vdp_r_buffer = read_w(vsram, vd.address); break;}
+            case CMD_VSRAM_Write: {write_w(vsram, vd.address, vd.data); break;}
+            case CMD_CRAM_Read:   {bus.vdp_r_buffer = read_w(cram, vd.address); break;}
+            // TODO: DMA
+            case CMD_VRAM_Write_and_DMA:  {write_w(bus.vram, vd.address, vd.data);  break;}
+            case CMD_CRAM_Write_and_DMA:  {write_w(cram, vd.address, vd.data); break;}
+            case CMD_VSRAM_Write_and_DMA: {write_w(vsram, vd.address, vd.data); break;}
+            case CMD_VRAM_Copy_and_DMA:   {
+                // TODO
+                break;
+            }
         }
     }
 

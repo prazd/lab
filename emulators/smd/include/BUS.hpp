@@ -8,8 +8,10 @@ struct BUS {
     static inline unsigned char vram[1 << 16]{};
     unsigned short vdp_word{};
     unsigned char result{};
+    unsigned short vdp_h_counter{};
+    unsigned short vdp_v_counter{};
 
-    struct VDPWriteData{
+    struct VDPData{
         unsigned short data{};
         unsigned short address{};
         unsigned char code{};
@@ -19,19 +21,25 @@ struct BUS {
     unsigned char vdp_code{};
     bool read_vdp_addr = false;
 
-    VDPWriteData next_to_w_buffer{};
+    bool read_vdp_status_reg = false;
+    bool read_vdp_mem = false;
+
+    VDPData next_to_w_buffer{};
     bool vdp_w_in_progress = false;
 
-    SimpleDequeT<VDPWriteData, 4> vdp_w_buffer{};
+    SimpleDequeT<VDPData, 4> vdp_w_buffer{};
+    unsigned short vdp_r_buffer{};
+    bool vdp_r_buffer_ready = false;
 
     unsigned char vram_regs[23]{};
+    unsigned short vram_status_reg{};
 
     void update_vdp_registers(unsigned short val){
         auto index = (val >> 8) & 0x1f;
         vram_regs[index] = (val & 0xff);
     }
 
-    inline void vdp_write(VDPWriteData vwd){
+    inline void vdp_write(VDPData vwd){
         if (vdp_w_buffer.size() != 4)
             vdp_w_buffer.push_front(vwd);
         else {
@@ -65,9 +73,15 @@ struct BUS {
     inline void m68k_r_req(unsigned addr, Mode m){
         address = addr & 0x00ffffff;
 // TODO
-//        if (addr == constants::VDP_CONTROL_PORT) {
-//            dtack = true;
-//        }
+        if (addr == constants::VDP_CONTROL_PORT) {
+            read_vdp_status_reg = true;
+            tick_count = 4;
+            return;
+        } else if (addr == constants::VDP_DATA_PORT){
+            tick_count = 4;
+            read_vdp_mem = true;
+            vdp_r_buffer_ready = true;
+        }
         tick_count = 4;
         r_in_progress = true;
         memsrc = M68Km;
@@ -109,6 +123,16 @@ struct BUS {
             --tick_count;
             // TODO: DTACK logic
             if (!tick_count) {
+                if (read_vdp_status_reg){
+                    read_vdp_status_reg = false;
+                    m68k_data = vram_status_reg;
+                    return;
+                } else if (read_vdp_mem && vdp_r_buffer_ready){
+                    read_vdp_mem = false;
+                    vdp_r_buffer_ready = false;
+                    m68k_data = vdp_r_buffer;
+                    return;
+                }
                 if (memsrc == M68Km) {
                     if (r_in_progress) {
                         switch(mode) {
