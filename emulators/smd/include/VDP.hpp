@@ -85,8 +85,9 @@ struct VDP{
     };
 
 //    https://plutiedev.com/mirror/kabuto-hardware-notes#hv-counter
-//    H40: Hssss AsaaBsbb ((A~aaBSbb)*3 AraaBSbb)*5 ~~ s*23 ~ s*11
-//    H32: Hssss AsaaBsbb ((A~aaBSbb)*3 AraaBSbb)*4 ~~ s*13 ~ s*13 ~
+      static constexpr std::string_view H40_str  = "Hssss AsaaBsbb ((A~aaBSbb)*3 AraaBSbb)*5 ~~ (s)*23 ~ (s)*11";
+      static constexpr std::string_view H32_str  = "Hssss AsaaBsbb ((A~aaBSbb)*3 AraaBSbb)*4 ~~ (s)*13 ~ (s)*13 ~";
+
     enum MemoryAccessStep{
         MA_HScroll,
         MA_A_NT,
@@ -103,7 +104,7 @@ struct VDP{
             'H', 'A', 'a', 'B', 'b', 'S', 's','~','r'
     };
 
-    static inline auto generate_mem_access_step(std::string_view s) {
+    static inline std::vector<MemoryAccessStep> generate_mem_access_step(std::string_view s) {
         std::vector<MemoryAccessStep> res;
         std::stack<size_t> prev_counter;
         std::stack<size_t> s_b;
@@ -184,6 +185,120 @@ struct VDP{
         return res;
     }
 
+    static inline const auto H40_cmd_list = generate_mem_access_step(H40_str);
+    static inline const auto H32_cmd_list = generate_mem_access_step(H32_str);
+
+    enum MemAccessMode{H40, H32} mem_mode = H40;
+    enum TileMode{TM_8x8, TM_8x16};
+    size_t mem_access_i = 0;
+    unsigned short vcounter = 0; // TODO: check
+    unsigned short x_pos = 0;
+    unsigned short fine_h_scroll_a = 0;
+    unsigned short fine_h_scroll_b = 0;
+
+    unsigned short hscroll_a = 0;
+    unsigned short hscroll_b = 0;
+    unsigned short row_in_tile = 0;
+
+    PatternTableEntry pe{};
+
+
+    inline auto get_lsm_data(BUS& bus){
+        switch ((bus.vram_regs[R_Mode4] >> 1) & 0x3){
+            case 0x0:
+            case 0x1:
+            case 0x2: return std::tuple(TM_8x8, 0x3ff);
+            default:
+                return std::tuple(TM_8x16, 0x7ff);
+        }
+    }
+
+    inline auto r_plane_size(unsigned char v){
+        switch(v){
+            case 0x0:
+            case 0x1:
+                return 0x1f;
+            case 0x2: return 0x3f;
+            case 0x3: return 0x7f;
+        }
+    }
+
+    inline auto r_plane_size_by_reg(BUS& bus){
+        auto v = bus.vram_regs[R_PlaneSize];
+        return std::tuple(r_plane_size(v & 0x3), r_plane_size((v >> 4) & 0x3));
+    }
+
+    inline void mem_access_step(BUS& bus){
+        switch (mem_mode == H40 ? (H40_cmd_list[mem_access_i]) : H32_cmd_list[mem_access_i]) {
+            case MA_HScroll: {
+                auto addr = ((bus.vram_regs[R_HScrollDataTable] & 0x3f) << 10);
+                unsigned short offset = 0;
+                switch (bus.vram_regs[R_Mode3] & 0x3) {
+                    case 0x0: {offset = 0; break;}
+                    case 0x1: {offset = vcounter & 0x7; break;}
+                    case 0x2: {offset = vcounter & 0xf8; break;}
+                    default:
+                        {offset = vcounter; break;}
+                }
+                offset *= 4; // 4 bytes entry (2 - a info, 2 - b info)
+                hscroll_a = (((unsigned short)vsram[addr + offset] << 8) | vsram[addr+offset+1]);
+                hscroll_b = (((unsigned short)vsram[addr+offset+2] << 8) | vsram[addr+offset+3]);
+                break;
+            }
+            case MA_A_NT: {
+                auto addr = ((((unsigned short)(bus.vram_regs[R_PlaneANameTable])) & 0x38)) << 10;
+                unsigned short vscroll = 0;
+                if (!(bus.vram_regs[R_Mode3] & 0x4)){
+                    vscroll = (((unsigned short)vsram[0] << 8) | vsram[1]); // TODO: add mode1
+                } else {
+                    /*TODO*/
+                }
+                auto [tm, vsram_mask] = get_lsm_data(bus);
+                auto fine_y = (vscroll + vcounter) & vsram_mask;
+                auto tile_y = fine_y >> 3;
+                row_in_tile = fine_y & 0x7;
+                auto fine_x = x_pos - hscroll_a; // TODO: check
+                auto tile_x = fine_x >> 3; // TODO: check
+                fine_h_scroll_a = hscroll_a & 0xf;
+                auto [width,height] = r_plane_size_by_reg(bus);
+                tile_x &= width;
+                tile_y &= height;
+                auto h = addr + (tile_y * ((width + 1) * 2)) + (tile_x * 2);
+                pe.data = ((unsigned short)vsram[h] << 8) | vsram[h+1];
+                break;
+            }
+            case MA_A_PatternData: break;
+            case MA_B_NT: {
+                auto addr = ((((unsigned short)(bus.vram_regs[R_PlaneBNameTable])) & 0x38)) << 10;
+                unsigned short vscroll = 0;
+                if (!(bus.vram_regs[R_Mode3] & 0x4)){
+                    vscroll = (((unsigned short)vsram[1] << 8) | vsram[2]); // TODO: add mode1
+                } else {
+                    /*TODO*/
+                }
+                auto [tm, vsram_mask] = get_lsm_data(bus);
+                auto fine_y = (vscroll + vcounter) & vsram_mask;
+                auto tile_y = fine_y >> 3;
+                row_in_tile = fine_y & 0x7;
+                auto fine_x = x_pos - hscroll_b; // TODO: check
+                auto tile_x = fine_x >> 3; // TODO: check
+                fine_h_scroll_a = hscroll_b & 0xf;
+                auto [width,height] = r_plane_size_by_reg(bus);
+                tile_x &= width;
+                tile_y &= height;
+                auto h = addr + (tile_y * ((width + 1) * 2)) + (tile_x * 2);
+                pe.data = ((unsigned short)vsram[h] << 8) | vsram[h+1];
+                break;
+            }
+            case MA_B_PatternData: break;
+            case MA_SpriteTile: break;
+            case MA_SpritePixelData: break;
+            case MA_M68k_access: break;
+            case MA_Refresh: break;
+        }
+        // TODO: check
+        mem_access_i = (mem_access_i + 1) % (mem_mode == H40 ? (std::size(H40_cmd_list)) : std::size(H32_cmd_list));
+    }
 
     unsigned char cram[1 << 7]{};
     unsigned char vsram[80]{};
