@@ -200,8 +200,13 @@ struct VDP{
     unsigned short hscroll_b = 0;
     unsigned short row_in_tile = 0;
 
-    PatternTableEntry pe{};
+    bool tile_h_read{};
+    unsigned short h_tile{};
 
+    SimpleDequeT<unsigned char,16> a_plane_pixels;
+    SimpleDequeT<unsigned char,16> b_plane_pixels;
+
+    PatternTableEntry pe{};
 
     inline auto get_lsm_data(BUS& bus){
         switch ((bus.vram_regs[R_Mode4] >> 1) & 0x3){
@@ -226,6 +231,22 @@ struct VDP{
     inline auto r_plane_size_by_reg(BUS& bus){
         auto v = bus.vram_regs[R_PlaneSize];
         return std::tuple(r_plane_size(v & 0x3), r_plane_size((v >> 4) & 0x3));
+    }
+
+    auto read_pattern_data(auto& q){
+        auto addr = (pe.tile_index() * 32) + ((vcounter & 0x7) * 4); // TODO: Interlace mode,2x vertical resolution
+        if (!tile_h_read)
+            h_tile = ((unsigned short)vsram[addr] << 8) | vsram[addr+1];
+        else {
+            auto l_tile = ((unsigned short)vsram[addr+2] << 8) | vsram[addr+3];
+            auto tile = ((unsigned)h_tile << 16) | l_tile;
+            if (pe.is_horizontal_flip()) tile = reverse_nibbles(tile);
+            for (size_t i = 0; i != 8; ++i){
+                q.push_back((tile & 0xf) | (pe.pallete() << 4) | (pe.is_prio() << 6));
+                tile >>= 4;
+            }
+        }
+        tile_h_read = !tile_h_read;
     }
 
     inline void mem_access_step(BUS& bus){
@@ -267,7 +288,19 @@ struct VDP{
                 pe.data = ((unsigned short)vsram[h] << 8) | vsram[h+1];
                 break;
             }
-            case MA_A_PatternData: break;
+
+            case MA_A_PatternData:{
+                // tile - 8x8 pixels
+                // Pixel - 4BPP
+                // 8 pixels - 32bit
+                // tile - 32 bytes
+                read_pattern_data(a_plane_pixels);
+                break;
+            }
+            case MA_B_PatternData: {
+                read_pattern_data(b_plane_pixels);
+                break;
+            }
             case MA_B_NT: {
                 auto addr = ((((unsigned short)(bus.vram_regs[R_PlaneBNameTable])) & 0x38)) << 10;
                 unsigned short vscroll = 0;
@@ -290,10 +323,21 @@ struct VDP{
                 pe.data = ((unsigned short)vsram[h] << 8) | vsram[h+1];
                 break;
             }
-            case MA_B_PatternData: break;
+
+            // TODO:
             case MA_SpriteTile: break;
             case MA_SpritePixelData: break;
-            case MA_M68k_access: break;
+
+            case MA_M68k_access: {
+                if (!bus.vdp_w_buffer.empty()){
+                    handle_w_ram_access(bus, bus.vdp_w_buffer.front()); bus.vdp_w_buffer.pop_front();
+                } else if (bus.read_vdp_mem){
+                    bus.read_vdp_mem = false;
+                    handle_r_ram_access(bus);
+                    bus.vdp_r_buffer_ready = true;
+                }
+                break;
+            }
             case MA_Refresh: break;
         }
         // TODO: check
@@ -333,15 +377,12 @@ struct VDP{
         return (((unsigned short)mem[address] << 8) | mem[address + 1]);
     }
 
-    inline void handle_ram_access(BUS& bus, BUS::VDPData vd){
-        switch (bus.vdp_code) {
+    inline void handle_w_ram_access(BUS& bus, BUS::VDPData vd){
+        switch (vd.code) {
             // TODO:
-            case CMD_VRAM_Read:   {bus.vdp_r_buffer = read_w(bus.vram, vd.address); break;}
             case CMD_VRAM_Write:  {write_w(bus.vram, vd.address, vd.data); break;}
             case CMD_CRAM_Write:  {write_w(cram, vd.address, vd.data); break;}
-            case CMD_VSRAM_Read:  {bus.vdp_r_buffer = read_w(vsram, vd.address); break;}
             case CMD_VSRAM_Write: {write_w(vsram, vd.address, vd.data); break;}
-            case CMD_CRAM_Read:   {bus.vdp_r_buffer = read_w(cram, vd.address); break;}
             // TODO: DMA
             case CMD_VRAM_Write_and_DMA:  {write_w(bus.vram, vd.address, vd.data);  break;}
             case CMD_CRAM_Write_and_DMA:  {write_w(cram, vd.address, vd.data); break;}
@@ -350,6 +391,15 @@ struct VDP{
                 // TODO
                 break;
             }
+        }
+    }
+
+    inline void handle_r_ram_access(BUS& bus){
+        switch (bus.vdp_code) {
+            // TODO:
+            case CMD_VRAM_Read:   {bus.vdp_r_buffer = read_w(bus.vram, bus.vdp_address); break;}
+            case CMD_VSRAM_Read:  {bus.vdp_r_buffer = read_w(vsram, bus.vdp_address); break;}
+            case CMD_CRAM_Read:   {bus.vdp_r_buffer = read_w(cram, bus.vdp_address); break;}
         }
     }
 

@@ -52,7 +52,7 @@ void scanline_tests(){
     for (auto el: res2) std::cout << VDP::mem_access_step_str[el];
 }
 
-
+// TODO: test draw 4BPP
 int main(){
     scanline_tests();
 }

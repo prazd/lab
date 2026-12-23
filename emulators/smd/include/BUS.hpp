@@ -80,7 +80,7 @@ struct BUS {
         } else if (addr == constants::VDP_DATA_PORT){
             tick_count = 4;
             read_vdp_mem = true;
-            vdp_r_buffer_ready = true;
+            vdp_r_buffer_ready = false;
         }
         tick_count = 4;
         r_in_progress = true;

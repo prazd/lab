@@ -59,7 +59,7 @@ size_t nibbles_count(T val){
 }
 
 template <std::integral T>
-constexpr size_t reverse_nibbles(T val){
+constexpr auto reverse_nibbles(T val){
     size_t nibbles = sizeof(T) * 2;
     size_t r = 0;
     size_t l = nibbles-1;
