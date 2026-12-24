@@ -24,6 +24,8 @@ struct BUS {
     bool read_vdp_status_reg = false;
     bool read_vdp_mem = false;
 
+    bool dma_bus_request = false;
+
     VDPData next_to_w_buffer{};
     bool vdp_w_in_progress = false;
 
@@ -31,7 +33,7 @@ struct BUS {
     unsigned short vdp_r_buffer{};
     bool vdp_r_buffer_ready = false;
 
-    unsigned char vram_regs[23]{};
+    unsigned char vram_regs[24]{};
     unsigned short vram_status_reg{};
 
     void update_vdp_registers(unsigned short val){
@@ -62,6 +64,8 @@ struct BUS {
     unsigned char  z80_data{};
     unsigned char tick_count{};
     bool dtack = false;
+    VDPData dma_vdp_data{};
+    bool dma_req = false;
     BUS(){
 #if DEBUG_MODE
         m68kmem.resize(1 << 24);
@@ -86,6 +90,16 @@ struct BUS {
         r_in_progress = true;
         memsrc = M68Km;
         mode = m;
+    }
+
+    inline void vdp_m68k_read_req(unsigned addr, VDPData vdpd){
+        address = addr & 0x00ffffff;
+        tick_count = 2;
+        r_in_progress = true;
+        memsrc = M68Km;
+        mode = UDS_LDS;
+        dma_vdp_data = vdpd;
+        dma_req = true;
     }
 
     inline void m68k_w_req(unsigned addr, unsigned short data, Mode m){
@@ -139,7 +153,14 @@ struct BUS {
                             case UDS: {m68k_data &= 0xff;   m68k_data |= (m68kmem[address] << 8); break;}
                             case LDS: {m68k_data &= 0xff00; m68k_data |= m68kmem[address + 1]; break;}
                             case UDS_LDS: {
-                                m68k_data = (m68kmem[address] << 8) | m68kmem[address + 1]; break;
+                                m68k_data = (m68kmem[address] << 8) | m68kmem[address + 1];
+                                if (dma_req){
+                                    auto d = dma_vdp_data;
+                                    d.data = m68k_data;
+                                    vdp_w_buffer.push_back(d);
+                                    dma_req = false;
+                                }
+                                break;
                             }
                         }
                         r_in_progress = false;

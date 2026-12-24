@@ -55,6 +55,7 @@ void scanline_tests(){
 void draw_tiles(const auto& arr){
     auto base = (unsigned char*)arr.data();
     // 669415
+    // 0xFF0540
     size_t tile_w = 10;
     size_t tile_h = 10;
     size_t pos_i = 0;
@@ -64,7 +65,7 @@ void draw_tiles(const auto& arr){
     size_t width = tile_w * (width_p * 8);
     size_t height = tile_h * height_p * 8;
     size_t tile_offset_base = 0;
-    unsigned char* tile_base_ptr = base + 669415;
+    unsigned char* tile_base_ptr = base;
     unsigned char* prev_tile_ptr = base;
     unsigned char* tile_ptr = tile_base_ptr;
 
@@ -142,5 +143,5 @@ void draw_tiles(const auto& arr){
 // TODO: test draw 4BPP
 int main(){
     scanline_tests();
-    draw_tiles(read_file("/Users/prazd/Desktop/dev/Sonic.gen"));
+    draw_tiles(read_file("/Users/prazd/Desktop/dev/sonic_vram_save.bin"));
 }
