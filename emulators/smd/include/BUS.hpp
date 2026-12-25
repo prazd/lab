@@ -4,8 +4,45 @@
 #include <vector>
 #include "Simple.hpp"
 #include "Constants.hpp"
-struct BUS {
+
+struct VBUS{
     static inline unsigned char vram[1 << 16]{};
+    unsigned char w_cycle = 0;
+    bool w_running = false;
+    bool r_running = false;
+    unsigned short address = 0;
+    unsigned char value = 0;
+
+    inline void w_req(unsigned short a, unsigned char v){
+        address = a;
+        value = v;
+        w_cycle = 2;
+        w_running = true;
+    }
+
+    inline void r_req(unsigned short a){
+        address = a;
+        w_cycle = 2;
+        r_running = true;
+    }
+    inline void tick(){
+        if (w_running){
+            --w_cycle;
+            if (!w_cycle){
+                vram[address] = value;
+                w_running = false;
+            }
+        } else if (r_running){
+            --w_cycle;
+            if (!w_cycle){
+                value = vram[address];
+                r_running = false;
+            }
+        }
+    }
+};
+
+struct BUS {
     unsigned short vdp_word{};
     unsigned char result{};
     unsigned short vdp_h_counter{};
