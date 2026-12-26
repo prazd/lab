@@ -87,6 +87,10 @@ struct VDP{
         return  (((unsigned short)bus.vram_regs[R_DMA_LengthHigh]) << 8) | bus.vram_regs[R_DMA_LengthLow];
     }
 
+    inline unsigned short read_source_lm(const BUS& bus)const{
+        return  (((unsigned short)bus.vram_regs[R_DMA_SourceMid]) << 8) | bus.vram_regs[R_DMA_LengthLow];
+    }
+
     inline void dec_dma_length_regs(BUS& bus){
         update_as_word( bus.vram_regs[R_DMA_LengthLow], bus.vram_regs[R_DMA_LengthHigh], dec_as_word);
     }
@@ -391,6 +395,8 @@ struct VDP{
         return Color{r,g,b,0xff};
     }
 
+    enum VDPMemory {VRAM, CRAM, VSRAM};
+
     enum RAMCommand{
         CMD_VRAM_Read = 0,
         CMD_VRAM_Write = 1,
@@ -423,39 +429,78 @@ struct VDP{
     DMAMode dma_mode{};
     size_t dma_index = 0;
     RAMCommand dma_ram_cmd{};
+    bool m68k_to_fetch = false;
+    bool fill_first_written_h = false;
+    bool fill_first_written_l = false;
+    bool vdp_data_fetched = false;
+    bool vram_copy_read = false;
+    VDPMemory dma_vdp_mem = VRAM;
 
-    inline void tick_dma(BUS& bus, VBUS& vbus, unsigned char* base, unsigned addr){
-        if (dma_mode == DMA_m68k_to_vdp){
-            if (dma_in_progress) {
-                if (bus.r_in_progress) return;
-                // TODO: write
-                handle_w_ram_access(bus, vbus, bus.vdp_w_buffer.front()); bus.vdp_w_buffer.pop_front();
-                ++dma_index;
-                inc_dma_source_regs(bus);
-                dec_dma_length_regs(bus);
-                size_t offset = (dma_index * 2);
-                if (!read_dma_length(bus)) dma_in_progress = false;
-                else bus.vdp_m68k_read_req(dma_src_addr + offset,
-                                           BUS::VDPData{.address = (unsigned short)(dst_addr + offset),
-                                                   .code = (unsigned char)dma_ram_cmd});
-            } else if (dma_mode == DMA_vram_fill){
-                if (!dma_in_progress){
-                     if (!bus.vdp_w_buffer.empty()){
-                         // TODO: finish
-                         fill_value = bus.vdp_w_buffer.front().data; bus.vdp_w_buffer.pop_front();
-                         vbus.vram[dst_addr] = (fill_value >> 8) & 0xff;
-                         vbus.vram[dst_addr + 1] = fill_value & 0xff;
-
-
-                         dma_index+=dma_auto_inc;
-                         dma_in_progress = true;
-                     }
+    inline void dma_tick(BUS& bus, VBUS& vbus, unsigned char* base, unsigned addr){
+        if (dma_mode == DMA_m68k_to_vdp) {
+            if (bus.r_in_progress) return;
+            if (dma_vdp_mem == VRAM){
+                if (!m68k_to_fetch) {
+                    vdp_w_data = bus.vdp_w_buffer.front();
+                    bus.vdp_w_buffer.pop_front();
+                    vbus.w_req(vdp_w_data.address, vdp_w_data.data >> 8);
+                    m68k_to_fetch = true;
+                    return;
                 } else {
-                    // TODO: vram_copy
+                    vbus.w_req(vdp_w_data.address + 1, vdp_w_data.data);
+                    m68k_to_fetch = false;
                 }
+            } else {
+                auto dst = dma_vdp_mem == CRAM ? cram : vsram;
+                vdp_w_data = bus.vdp_w_buffer.front(); bus.vdp_w_buffer.pop_front();
+                dst[vdp_w_data.address] = (vdp_w_data.data >> 8);
+                dst[vdp_w_data.address + 1] = (vdp_w_data.data >> 8);
+            }
+            dec_dma_length_regs(bus);
+            if (!read_dma_length(bus)) dma_in_progress = false;
+            else
+                bus.vdp_m68k_read_req(dma_src_addr + 2,
+                                      BUS::VDPData{.address = (unsigned short) (dst_addr + dma_auto_inc),
+                                              .code = (unsigned char) dma_ram_cmd});
+
+        } else if (dma_mode == DMA_vram_fill){
+            if (!vdp_data_fetched){
+                if (bus.vdp_w_buffer.empty()) return;
+                vdp_w_data = bus.vdp_w_buffer.front();  bus.vdp_w_buffer.pop_front();
+                vdp_data_fetched = true;
+            } else {
+                bool is_odd = vdp_w_data.address & 0x1;
+                auto l = vdp_w_data.data & 0xff;
+                auto h = vdp_w_data.data >> 8;
+                if (!fill_first_written_h){
+                    vbus.w_req(is_odd ?
+                                    vdp_w_data.address-1 : vdp_w_data.address, is_odd ? l : h);
+                    fill_first_written_h = true;
+                    return;
+                } else if (!fill_first_written_l){
+                    vbus.w_req(is_odd ?
+                                    vdp_w_data.address : vdp_w_data.address + 1, is_odd ? h : l);
+                    fill_first_written_l = true;
+                } else {
+                    vbus.w_req(vdp_w_data.address + dma_index, vdp_w_data.data >> 8);
+                }
+                dec_dma_length_regs(bus);
+                if (!read_dma_length(bus)) {vdp_data_fetched = false; dma_in_progress = false;}
+                dma_index += dma_auto_inc; // TODO: check
+            }
+        } else if (dma_mode == DMA_vram_copy){
+            if (!vram_copy_read){
+                vbus.r_req(read_source_lm(bus));
+                inc_as_word(bus.vram_regs[R_DMA_SourceLow], bus.vram_regs[R_DMA_SourceMid]);
+                vram_copy_read = true;
+            } else {
+                vbus.w_req(dst_addr, vbus.value);
+                dst_addr += dma_auto_inc;
+                dec_dma_length_regs(bus);
+                vram_copy_read = false;
+                if (!read_dma_length(bus)) dma_in_progress = false;
             }
         }
-
         if (!dma_in_progress) {bus.dma_bus_request = false; dma_in_progress = false;}
     }
 
@@ -463,18 +508,15 @@ struct VDP{
     inline void start_dma(BUS& bus, VBUS& vb, unsigned addr, RAMCommand rcmd){
         if (!(bus.vram_regs[1] & 0x10)) return; // TOOD: check
         dma_mode = read_dma_mode(bus);
+        dma_auto_inc = bus.vram_regs[R_AutoIncrement];
+        dst_addr = addr;
+        dma_ram_cmd = rcmd; // TODO: check
         if (dma_mode == DMA_m68k_to_vdp){
             bus.dma_bus_request = true;
             dma_src_addr = read_src_dma_addr(bus);
-            dst_addr = addr;
-            dma_ram_cmd = rcmd;
             bus.vdp_m68k_read_req(dma_src_addr, BUS::VDPData{.address = dst_addr, .code = (unsigned char)dma_ram_cmd});
-            dma_in_progress = true;
-        } else if(dma_mode == DMA_vram_fill){
-            dst_addr = addr;
-            dma_ram_cmd = rcmd;
-            dma_auto_inc = bus.vram_regs[R_AutoIncrement];
         }
+        dma_in_progress = true;
     }
 
     bool vram_write_in_progress = false;
@@ -500,13 +542,10 @@ struct VDP{
             }
             case CMD_CRAM_Write:  {write_w(cram, vd.address, vd.data); break;}
             case CMD_VSRAM_Write: {write_w(vsram, vd.address, vd.data); break;}
-            case CMD_VRAM_Write_and_DMA:  {start_dma(bus, vbus,  vd.address, CMD_VRAM_Write);break;}
-            case CMD_CRAM_Write_and_DMA:  {start_dma(bus, vbus, vd.address, CMD_CRAM_Write); break;}
-            case CMD_VSRAM_Write_and_DMA: {start_dma(bus, vbus, vd.address, CMD_VSRAM_Write); break;}
-            case CMD_VRAM_Copy_and_DMA:   {
-                // TODO
-                break;
-            }
+            case CMD_VRAM_Write_and_DMA:  {dma_vdp_mem = VRAM; start_dma(bus, vbus,  vd.address, CMD_VRAM_Write);break;}
+            case CMD_CRAM_Write_and_DMA:  {dma_vdp_mem = CRAM; start_dma(bus, vbus, vd.address, CMD_CRAM_Write); break;}
+            case CMD_VSRAM_Write_and_DMA: {dma_vdp_mem = VSRAM; start_dma(bus, vbus, vd.address, CMD_VSRAM_Write); break;}
+            case CMD_VRAM_Copy_and_DMA:   {dma_vdp_mem = VRAM; start_dma(bus, vbus, vd.address, CMD_VRAM_Write); break;}
         }
     }
 
