@@ -10,6 +10,11 @@
 #endif
 
 namespace constants {
+    constexpr size_t H40_PIXEL_WIDTH = 320;
+    constexpr size_t H40_PIXEL_HEIGHT = 224;
+    constexpr size_t H32_PIXEL_WIDTH = 256;
+    constexpr size_t H32_PIXEL_HEIGHT = 224;
+
     constexpr size_t MC68K_CPU_CYCLE = 7'670'000;
     constexpr size_t Z80_CPU_CYCLE = 3'580'000;
     constexpr unsigned BYTE_SIGN_BIT = 0x80;

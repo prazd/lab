@@ -16,13 +16,13 @@ struct VBUS{
     inline void w_req(unsigned short a, unsigned char v){
         address = a;
         value = v;
-        w_cycle = 2;
+        w_cycle = 2; // 2 pixel clock
         w_running = true;
     }
 
     inline void r_req(unsigned short a){
         address = a;
-        w_cycle = 2;
+        w_cycle = 2; // 2 pixel clock
         r_running = true;
     }
     inline void tick(){

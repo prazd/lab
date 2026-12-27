@@ -3,7 +3,6 @@
 #include <stack>
 #include <charconv>
 #include "raylib.h"
-
 #include "BUS.hpp"
 struct VDP{
     enum ModeRegister1{
@@ -39,15 +38,18 @@ struct VDP{
     enum StatusRegister{
         SR_PAL=0,
         SR_DMA=1,
-        SR_HB=2,
-        SR_VB=3,
-        SR_OD=4,
-        SR_SC=5,
-        SR_SO=6,
-        SR_VI=7,
-        SR_F=8,
-        SR_E=9,
+        SR_HBLank=2,
+        SR_VBLank=3,
+        SR_ODD=4,
+        SR_SpriteCollision=5,
+        SR_SpriteOverflow=6,
+        SR_VIntPending=7,
+        SR_FIFO_full=8,
+        SR_FIFO_empty=9,
     };
+
+    Color screen_h40[constants::H40_PIXEL_WIDTH * constants::H40_PIXEL_HEIGHT]{};
+    Color screen_h32[constants::H32_PIXEL_WIDTH * constants::H32_PIXEL_HEIGHT]{};
 
     enum VRAMReq{
         VRAM_Unused,
@@ -364,10 +366,6 @@ struct VDP{
                 break;
             }
 
-            // TODO:
-            case MA_SpriteTile: break;
-            case MA_SpritePixelData: break;
-
             case MA_M68k_access: {
                 if (!bus.vdp_w_buffer.empty()){
                     handle_w_ram_access(bus, vbus, bus.vdp_w_buffer.front());
@@ -378,13 +376,127 @@ struct VDP{
                 }
                 break;
             }
+            case MA_SpriteTile: break;
+            case MA_SpritePixelData: break;
             case MA_Refresh: break;
         }
         // TODO: check
         mem_access_i = (mem_access_i + 1) % (mem_mode == H40 ? (std::size(H40_cmd_list)) : std::size(H32_cmd_list));
     }
 
-    unsigned char cram[1 << 7]{};
+    Color* screen{};
+    size_t screen_w{};
+    size_t screen_h{};
+    bool last_val = false;
+
+    // TODO: finish
+    bool is_hblank = false;
+    bool is_vblank = false;
+    bool is_sprite_collision = false;
+    bool is_sprite_overflow = false;
+    bool is_vint_pending = false;
+
+    inline void update_status_register(BUS& bus){
+        bus.vram_status_reg = 0;
+        bus.vram_status_reg |= (0 << SR_PAL); // TODO: check
+        bus.vram_status_reg |= (dma_in_progress << SR_DMA);
+        bus.vram_status_reg |= (is_hblank << SR_HBLank);
+        bus.vram_status_reg |= (is_vblank << SR_VBLank);
+        bus.vram_status_reg |= (0 << SR_ODD); // TODO: odd part frame - interlace
+        bus.vram_status_reg |= (is_sprite_overflow << SR_SpriteCollision);
+        bus.vram_status_reg |= (is_sprite_overflow << SR_SpriteOverflow);
+        bus.vram_status_reg |= (is_vint_pending << SR_VIntPending);
+        bus.vram_status_reg |= ((bus.vdp_w_buffer.size() == 4) << SR_FIFO_full);
+        bus.vram_status_reg |= (bus.vdp_w_buffer.empty() << SR_FIFO_empty);
+    }
+    inline void update_screen(BUS& bus){
+        // TODO: check
+        auto v = bus.vram_regs[R_Mode4];
+        auto h = v & 0x80;
+        auto l = v & 0x1;
+        if ((h && l) && !last_val){
+            screen = screen_h40;
+            screen_w = constants::H40_PIXEL_WIDTH;
+            screen_h = constants::H40_PIXEL_HEIGHT;
+            last_val = true;
+        } else if ((!h && !l) && last_val){
+            screen = screen_h32;
+            screen_w = constants::H32_PIXEL_WIDTH;
+            screen_h = constants::H32_PIXEL_HEIGHT;
+            last_val = false;
+        }
+    }
+
+
+    size_t pixel_i = 0;
+    bool is_drawing = false;
+    inline void pixel_draw(){
+        // priority:
+        // Sprite - high(1)
+        // PlaneA/Window - high(1)
+        // PlaneB - high(1)
+        // Sprite - low(0)
+        // PlaneA/Window - low(0)
+        // PlaneB - low(0)
+        // Backdrop
+        if (!is_drawing) return; // TODO: check
+        unsigned char a_pixel{}; // empty
+        unsigned char b_pixel{};
+        unsigned char cram_i{};
+        if (!a_plane_pixels.empty()){
+            a_pixel = a_plane_pixels.front(); a_plane_pixels.pop_front();
+        }
+        if (!b_plane_pixels.empty()){
+            b_pixel = b_plane_pixels.front(); b_plane_pixels.pop_front();
+        }
+        if (a_pixel & 0x40){
+            cram_i = a_pixel;
+        } else if (b_pixel & 0x40){
+            cram_i = b_pixel;
+        } else { // TODO: finish
+            cram_i = a_pixel;
+        }
+        screen[pixel_i++] = to_rgba_cram_e(cram[cram_i]);
+    }
+
+    unsigned short px = 0;
+    unsigned short py = 0;
+    unsigned short scanline_tick{};
+    // TODO: finish
+    inline void tick(BUS& bus, VBUS& vbus){ // Pixel clock
+        update_status_register(bus);
+        update_screen(bus);
+        if (scanline_tick & 1){
+            mem_access_step(bus, vbus);
+            ++mem_access_i;
+        }
+        if (scanline_tick < screen_w) {pixel_draw(); ++px;}
+        else if (scanline_tick >= 321 && scanline_tick < 334){
+            // Right border
+        } else if (scanline_tick >= 334 && scanline_tick < 407){
+            // TODO: HBlank
+        } else if (scanline_tick >= 407 && scanline_tick < 420){
+            // Left border
+        } else {
+            // Next line
+            ++py;
+            if (py == screen_h){
+                mem_access_i = 0;
+                scanline_tick = 0;
+                py = 0;
+                px = 0;
+                pixel_i = 0;
+                // ...
+            }
+            scanline_tick = 0;
+            mem_access_i = 0;
+            px = 0;
+        }
+        vbus.tick();
+        ++scanline_tick;
+    }
+
+    unsigned short cram[1 << 6]{}; // 9bit
     unsigned char vsram[80]{};
     unsigned char sat_cache[640]{};
 
@@ -392,6 +504,14 @@ struct VDP{
         unsigned char r = ((v & 0xe) << 4);
         unsigned char g = (((v >> 4) & 0xe) << 4);
         unsigned char b = (((v >> 8) & 0xe) << 4);
+        return Color{r,g,b,0xff};
+    }
+
+    // bbbgggrrr
+    static inline Color to_rgba_cram_e(unsigned short v){
+        unsigned char r = ((v & 0x7) << 5);
+        unsigned char g = (((v >> 3) & 0x7) << 5);
+        unsigned char b = (((v >> 6) & 0x7) << 5);
         return Color{r,g,b,0xff};
     }
 
@@ -418,7 +538,6 @@ struct VDP{
     inline unsigned short read_w(auto mem, unsigned short address){
         return (((unsigned short)mem[address] << 8) | mem[address + 1]);
     }
-
 
     bool dma_in_progress = false;
     unsigned dma_src_addr{};
@@ -451,10 +570,16 @@ struct VDP{
                     m68k_to_fetch = false;
                 }
             } else {
-                auto dst = dma_vdp_mem == CRAM ? cram : vsram;
-                vdp_w_data = bus.vdp_w_buffer.front(); bus.vdp_w_buffer.pop_front();
-                dst[vdp_w_data.address] = (vdp_w_data.data >> 8);
-                dst[vdp_w_data.address + 1] = (vdp_w_data.data >> 8);
+                if (dma_vdp_mem == CRAM){
+                    // TODO: check
+                    vdp_w_data = bus.vdp_w_buffer.front(); bus.vdp_w_buffer.pop_front();
+                    cram[vdp_w_data.address] = (vdp_w_data.data >> 8);
+                    cram[vdp_w_data.address + 1] = (vdp_w_data.data >> 8);
+                } else if (dma_vdp_mem == VSRAM){
+                    vdp_w_data = bus.vdp_w_buffer.front(); bus.vdp_w_buffer.pop_front();
+                    vsram[vdp_w_data.address] = (vdp_w_data.data >> 8);
+                    vsram[vdp_w_data.address + 1] = (vdp_w_data.data >> 8);
+                }
             }
             dec_dma_length_regs(bus);
             if (!read_dma_length(bus)) dma_in_progress = false;
