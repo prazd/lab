@@ -2,7 +2,6 @@
 #define SMD_SIMPLE_HPP
 #include <array>
 #include <fstream>
-
 inline auto read_file(std::string_view path){
     std::ifstream file(path, std::ios::binary);
     if (!file.is_open()) std::abort();
@@ -216,15 +215,15 @@ SmallString<sz> str_char_template(std::string_view t, const std::initializer_lis
     return res;
 }
 
-unsigned short inc_as_word(unsigned char l, unsigned char h){
+inline unsigned short inc_as_word(unsigned char l, unsigned char h){
     return ((((unsigned short)h) << 8) | l) + 1;
 }
 
-unsigned short dec_as_word(unsigned char l, unsigned char h){
+inline unsigned short dec_as_word(unsigned char l, unsigned char h){
     return ((((unsigned short)h) << 8) | l) - 1;
 }
 
-void update_as_word(unsigned char& l, unsigned char& h, auto f){
+inline void update_as_word(unsigned char& l, unsigned char& h, auto f){
     auto res = f(l,h);
     l = res & 0xff;
     h = (res >> 8) & 0xff;

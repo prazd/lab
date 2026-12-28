@@ -715,6 +715,11 @@ struct M68K {
         return v;
     }
 
+    inline void pc_read_to_prefetch_q(auto* base){
+        prefetch_q.push_back(read_mem(M68K::WORD, (base + pc)));
+        pc+=2;
+    }
+
     inline void fill_prefetch_req_back(){
         fill_bus_read_req(pc, BRDPrefetchQ, WORD);
     }
@@ -735,7 +740,7 @@ struct M68K {
     unsigned char calc_exec_cycles(const DecodedInfo& di);
     
     template <bool mr = true>
-    static std::pair<SmallString<128>,size_t> ea_to_str(unsigned char ea_val, OperandSize opsz, const unsigned char* mem) {
+    static std::pair<SmallString<128>,size_t> ea_to_str(unsigned char ea_val, OperandSize opsz, const auto* mem) {
         auto am = to_address_mode(ea_val, mr);
         // TODO: check
         unsigned char reg_n = mr ?  ea_val & 0x7 : ((ea_val >> 3) & 0x7);
@@ -779,8 +784,114 @@ struct M68K {
         }
     }
 
-    static std::pair<SmallString<128>,size_t> read_operand(const M68K::DecodedInfo &di, unsigned pc, bool src, const unsigned char* mem, unsigned char* base);
-    static unsigned read_mem(OperandSize sz, const unsigned char*);
+    static std::pair<SmallString<128>,size_t> read_operand(const M68K::DecodedInfo &di, unsigned pc, bool src, const auto* mem, auto* base){
+        OperandType ot = src ? di.src_type : di.dst_type;
+        SmallString<128> res{};
+        size_t step = 0;
+        if (ot == OT_IMM) {
+            if (di.read_imm){
+                auto imm = read_mem(di.opsz == LONG ? LONG : WORD, mem);
+                if (di.opsz == BYTE) imm &= 0xff;
+                if (imm < 128)
+                    res += str_num_template<128,false>("#&", imm, true);
+                else
+                    res += str_num_template<128>("#$&", imm);
+                step += (di.opsz == LONG) ? 4 : 2;
+
+            } else {
+                // TODO: sign extend
+                res += SmallString<128>(di.d_l);
+            }
+        } else if (ot == OT_EA) {
+            // TODO: MOVE
+            if (di.i == MOVE && !src) {
+                auto [ea_str, s] = ea_to_str<false>(src ? di.ea_src : di.ea_dst, di.opsz, mem);
+                res += ea_str;
+                step = s;
+            } else if (di.i == MOVEM) {
+                auto [ea_str, s] = ea_to_str(src ? di.ea_src : di.ea_dst, di.opsz, mem + (src ? 2 : 0));
+                res += ea_str;
+                step = s;
+            } else {
+                auto [ea_str, s] = ea_to_str(src ? di.ea_src : di.ea_dst, di.opsz, mem);
+                res += ea_str;
+                step = s;
+            }
+        } else if (ot == OT_DREG || ot == OT_AREG){
+            res.push(ot == OT_DREG ? 'd' : 'a');
+            res.push('0' + (src ? (char)di.r_src : (char)di.r_dst));
+        } else if (ot == OT_CCR){
+            res.push("CCR");
+        } else if (ot == OT_SR) { // TODO: check
+            res.push("SR");
+        } else if (ot == OT_LABEL) {
+            auto offset = (di.opsz == WORD || di.i == DBcc) ?  sign_extend_to_l((unsigned short)read_mem(di.opsz, mem)) :
+                          sign_extend_to_l((unsigned char)di.d_l);
+            res += SmallString<128>(offset, false, true);
+            res += str_num_template<128>(" <&>", ((int)(pc + 2) + (int)(offset))); // TODO: check
+            step += di.opsz;
+        } else if (ot == OT_USP){
+            res.push("USP");
+        } else if (ot == OT_LIST){
+            auto am = to_address_mode(src ? di.ea_dst : di.ea_src, true);
+            // 0 0 0 0 0 0
+            unsigned short mask = read_mem(WORD, base + pc + 2);
+            step += 2;
+            if (am == AddressRegisterIndirectPreDecMode)
+                mask = reverse_bits(mask);
+            // TODO: check
+            unsigned char count = 0;
+            for (size_t i = 0; i < 8; ++i){
+                auto v = mask & (1 << i);
+                if (v && !count){
+                    res.push('d');
+                    res.push('0' + i);
+                } else if (v && count == 1) {
+                    res.push('-');
+                } else if (!v && count){
+                    if (count == 1) res.push('/');
+                    else {res.push('d'); res.push('0' + i-1);}
+                    count = 0;
+                }
+                if (v) ++count;
+            }
+            if (count) {res.push("d7");}
+            count = 0;
+
+            res.push(',');
+
+            for (size_t i = 8; i < 16; ++i){
+                auto v = mask & (1 << i);
+                if (v && !count){
+                    res.push('a');
+                    res.push('0' + (i-8));
+                } else if (v && count == 1) {
+                    res.push('-');
+                } else if (!v && count){
+                    if (count == 1) res.push('/');
+                    else {res.push('a'); res.push('0' + (i-8)-1);}
+                    count = 0;
+                }
+                if (v) ++count;
+            }
+            if (count) {res.push("a7");}
+        }
+        return {res,step};
+    };
+
+    template <typename T>
+    requires (sizeof(T) == 1)
+    static unsigned read_mem(OperandSize sz, const T* mem){
+        switch (sz) {
+            case BYTE: return (*mem + 1) & 0xff;
+            case WORD: return (((*(mem + 1))) | (((unsigned)(*mem)) << 8));
+            default:
+                return ((unsigned)(*mem) << 24) |
+                       ((unsigned)(*(mem + 1))) << 16 |
+                       ((unsigned)((*(mem + 2)) << 8)) |
+                       *(mem + 3);
+        }
+    }
 
     static constexpr auto get_opcode_str(const M68K::DecodedInfo& di){
         switch (di.i) {
@@ -792,7 +903,7 @@ struct M68K {
     }
 
     template <bool lowercase = true>
-    static SmallString<128> disassemble(const M68K::DecodedInfo& di, unsigned pc, unsigned char* base) {
+    static SmallString<128> disassemble(const M68K::DecodedInfo& di, unsigned pc, auto* base) {
         SmallString<128> res{};
         std::string_view i_str = get_opcode_str(di);
         if constexpr (lowercase)

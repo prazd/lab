@@ -73,7 +73,7 @@ struct BUS {
     unsigned char vram_regs[24]{};
     unsigned short vram_status_reg{};
 
-    void update_vdp_registers(unsigned short val){
+    inline void update_vdp_registers(unsigned short val){
         auto index = (val >> 8) & 0x1f;
         vram_regs[index] = (val & 0xff);
     }

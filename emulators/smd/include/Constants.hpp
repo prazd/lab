@@ -2,6 +2,8 @@
 #define SMD_CONSTANTS_HPP
 #include <iostream>
 #define DEBUG_MODE 1
+#define PRINT_HEX_(n, c) std::setw(c) << std::setfill('0') << std::hex << n << std::dec
+#define PRINT_HEX(n, c) std::cout << PRINT_HEX_(n,c);
 
 #if !DEBUG_MODE
 #define S_MODE static inline
