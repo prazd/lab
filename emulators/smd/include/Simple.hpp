@@ -289,9 +289,7 @@ struct SimpleDequeT{
     T arr[cap]{};
     size_t sz{};
 
-    void push_back(T val){
-        arr[sz++] = val;
-    }
+    void push_back(T val){arr[sz++] = val;}
     void push_front(T val){
         push_back(val);
         for (size_t i = sz - 1; i != 0; --i)

@@ -15,9 +15,9 @@ struct SMD {
     M68K m68k{};
     BUS bus{};
     VBUS vbus{};
-
     SMD(std::string_view sv): cartridge(sv){
         auto data = cartridge.buffer.data();
+        std::copy(cartridge.buffer.begin(), cartridge.buffer.end(), std::begin(bus.m68kmem));
         m68k.ssp = M68K::read_mem(M68K::LONG, data);
         m68k.pc = M68K::read_mem(M68K::LONG, data + 4);
         m68k.pc_read_to_prefetch_q(data);
@@ -48,7 +48,8 @@ int main(){
 #if DEBUG_MODE
     InitWindow(WIDTH, HEIGHT, "Debug");
     SMD smd("/Users/prazd/Desktop/dev/megadrive_samples/1_hello_world/hello.bin");
-    M68kDebbuger m68k_db({0,0,200,400}, smd.cartridge, smd.m68k, smd.bus);
+    M68kDebbuger m68k_db({0,30,200,410}, smd.cartridge, smd.m68k, smd.bus);
+    SetTargetFPS(60);
     while(!WindowShouldClose()){
         BeginDrawing();
         ClearBackground(WHITE);

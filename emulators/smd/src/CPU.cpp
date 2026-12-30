@@ -559,9 +559,6 @@ void M68K::tick(BUS& bus){
 //    calc src EA addr only (src/dst) + https://pasti.fxatari.com/68kdocs/68kPrefetch.html (prefetch tables)
     if (iops_q.empty()) {
         instruction_finish = false;
-#if DEBUG_MODE
-        assert(prefetch_q.size() == 2);
-#endif
         opcode_pc = pc - 4;
         opcode = read_prefetch_q();
         di = decode(opcode);
@@ -789,7 +786,8 @@ void M68K::tick(BUS& bus){
                 instant_bus_write_req( dst_addr, dst_value, di.opsz, bus);
                 fill_prefetch_after_exec<true>(di);
             } else {
-                if (di.i == RTS || di.i == RTR) fill_prefetch_after_exec<true>(di);
+                if (di.i == RTS || di.i == RTR)
+                    fill_prefetch_after_exec<true>(di);
                 else fill_prefetch_after_exec<false>(di);
             }
             break;
@@ -809,6 +807,11 @@ void M68K::tick(BUS& bus){
         fill_exception(exception_vector, opcode_pc);
     }
     if (iops_q.empty()){
+#if DEBUG_MODE
+        if (!was_exception){
+            assert(prefetch_q.size() == 2); // TODO: debug
+        }
+#endif
         instruction_finish = true;
         handled_exception = false;
     }
@@ -1745,6 +1748,7 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
             fill_bus_read_req(SP, BRD_SREG_USER, WORD); // TODO: check
             fill_bus_read_req(SP + 2, BRD_PC_H, WORD);
             fill_bus_read_req(SP + 4, BRD_PC_L, WORD);
+            prefetch_q.clear(); // TODO: check
             SP += 6;
             break;
         }
@@ -1752,6 +1756,7 @@ void M68K::exec(const DecodedInfo& di, BUS& bus) {
         case RTS: {
             fill_bus_read_req(SP, BRD_PC_H, WORD);
             fill_bus_read_req(SP + 2, BRD_PC_L, WORD);
+            prefetch_q.clear(); // TODO: check
             SP += 4;
             break;
         }

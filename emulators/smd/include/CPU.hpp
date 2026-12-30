@@ -565,7 +565,10 @@ struct M68K {
     inline void step(BUS& bus){
         tick(bus);
         bus.tick();
-        while(!instruction_finish) {tick(bus); bus.tick();}
+        while(!instruction_finish) {
+            tick(bus);
+            bus.tick();
+        }
     }
 
     inline unsigned calc_xn(){
@@ -882,14 +885,15 @@ struct M68K {
     template <typename T>
     requires (sizeof(T) == 1)
     static unsigned read_mem(OperandSize sz, const T* mem){
+        auto ptr = reinterpret_cast<const unsigned char*>(mem);
         switch (sz) {
-            case BYTE: return (*mem + 1) & 0xff;
-            case WORD: return (((*(mem + 1))) | (((unsigned)(*mem)) << 8));
+            case BYTE: return (*ptr + 1) & 0xff;
+            case WORD: return (((*(ptr + 1))) | ((static_cast<unsigned>((*ptr)) << 8)));
             default:
-                return ((unsigned)(*mem) << 24) |
-                       ((unsigned)(*(mem + 1))) << 16 |
-                       ((unsigned)((*(mem + 2)) << 8)) |
-                       *(mem + 3);
+                return (static_cast<unsigned>((*ptr) << 24)) |
+                       (static_cast<unsigned>(((*(ptr + 1))) << 16)) |
+                       (static_cast<unsigned>(((*(ptr + 2)) << 8))) |
+                       *(ptr + 3);
         }
     }
 
