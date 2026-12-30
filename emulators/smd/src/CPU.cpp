@@ -283,7 +283,7 @@ unsigned char M68K::calc_exec_cycles(const DecodedInfo& di) {
             if (!is_cond((ConditionCode)di.d1_b)){
                 return 2;
             }
-            // TODO: finish
+            return 4; // TODO: check
         }
 
         case MULU: {
@@ -457,7 +457,7 @@ void M68K::inst_exec_check(BUS& bus) {
         iops_q.pop_front();
         exec(di, bus);
         if (!di.sreg_only && di.dst_type == OT_EA &&
-            (di.ea_mode_dst != AddressRegisterDirectMode || di.ea_mode_dst != DataRegisterDirectMode)){
+            (di.ea_mode_dst != AddressRegisterDirectMode && di.ea_mode_dst != DataRegisterDirectMode)){
             instant_bus_write_req( dst_addr, dst_value, di.opsz, bus);
             fill_prefetch_after_exec<true>(di);
         } else {

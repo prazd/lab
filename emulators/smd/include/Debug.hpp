@@ -4,6 +4,7 @@
 #include <sstream>
 #include <iomanip>
 #include <charconv>
+#include "VDP.hpp"
 #include "BUS.hpp"
 #include "CPU.hpp"
 #include "raylib.h"
@@ -54,30 +55,68 @@ struct TextInput{
     }
 };
 
+struct HexViewer{
+    Rectangle rec{};
+    unsigned char* base{};
+    ssize_t offset{};
+    size_t lines{};
+    size_t sz{};
+    std::stringstream ss;
+    std::string s;
+    HexViewer(Rectangle rec, unsigned char* base, size_t sz, size_t lines = 10): rec(rec), base(base), sz(sz), lines(lines){}
+    void handle(){
+        for (size_t i = 0; i != lines; ++i){
+            ss << PRINT_HEX_((offset + (i * 0x10)) % sz, 2) << ':';
+            for (size_t j = 0; j != 0x10; ++j){
+                ss << PRINT_HEX_(*(base + ((((i * 0x10) + j + offset)) % sz)), 2) << ' ';
+            }
+            ss << '\n';
+        }
+        // TODO: finish
+        if (CheckCollisionPointRec(GetMousePosition(), rec)){
+            if (IsKeyDown(KEY_DOWN))
+                offset = (offset + 16) % sz;
+            if (IsKeyDown(KEY_UP))
+                offset = ((offset - 16) + sz) % sz;
+        }
+        s = ss.str();
+        DrawRectangleLinesEx(rec, 1.f, BLACK);
+        DrawText(s.c_str(), rec.x, rec.y, 11.f, BLACK);
+        ss.str("");
+    }
+};
+
 struct M68kDebbuger{
     Rectangle select_rec{};
     Rectangle win{};
     TextInput input;
-    BUS& bus;
-    Cartridge& cartridge;
-    M68K& m68k;
+    SMD& smd;
     std::string s;
     Button next_button{{},"next", WHITE, GREEN};
     Button jump_button{{},"jmp", WHITE, GREEN};
+    Button run_button{{},"run", WHITE, GREEN};
     std::stringstream ss;
     std::stringstream ss_num;
-    inline M68kDebbuger(Rectangle win, Cartridge& cartridge, M68K& m68k, BUS& bus): win(win), input({win.x, win.y-30, win.width, 30}),
-                                                                             m68k(m68k), cartridge(cartridge), bus(bus) {
+    inline M68kDebbuger(Rectangle win, SMD& smd): win(win), input({win.x, win.y-30, win.width, 30}),smd(smd){
         next_button.rec = {win.x, win.y + win.height, 40, 40};
         jump_button.rec = {next_button.rec.x + 40, win.y + win.height, 40, 40};
+        run_button.rec = {jump_button.rec.x + 40, win.y + win.height, 40, 40};
         select_rec = {win.x, win.y, win.width, 30};
     }
+    void step(){
+        do {
+            smd.m68k.tick(smd.bus); // master clock / 7
+            smd.bus.tick();// todo: check
+            smd.vdp.tick(smd.bus, smd.vbus); // master clock / 4
+            smd.vdp.tick(smd.bus, smd.vbus);
+        } while(!smd.m68k.instruction_finish);
+    }
     inline void handle(){
-        unsigned pc = m68k.pc-4;
+        unsigned pc = smd.m68k.pc-4;
         auto rec = select_rec;
         for (size_t i = 0; i < 10; ++i){
-            auto di = M68K::decode(M68K::read_mem(M68K::WORD, cartridge.buffer.data() + pc));
-            auto i_str = M68K::disassemble(di, pc, cartridge.buffer.data());
+            auto di = M68K::decode(M68K::read_mem(M68K::WORD, smd.cartridge.buffer.data() + pc));
+            auto i_str = M68K::disassemble(di, pc, smd.cartridge.buffer.data());
             ss << ' ' <<  PRINT_HEX_(pc, 4) <<  ':' << i_str.data() << "\n\n\n";
             if (CheckCollisionPointRec(GetMousePosition(), rec)){
                 DrawRectangleLinesEx(rec, 2.f, GREEN);
@@ -86,17 +125,19 @@ struct M68kDebbuger{
             pc += di.i_sz;
             rec.y += 42;
         }
-        if (next_button.is_pressed()) m68k.step(bus);
+        if (run_button.is_down()) step();
+        if (next_button.is_pressed()) step();
         if (jump_button.is_pressed()){
             unsigned addr{};
             std::from_chars(input.s.c_str(), input.s.c_str() + input.s.size(), addr, 16);
-            while(m68k.pc-4 != addr) m68k.step(bus);
+            while(smd.m68k.pc-4 != addr) step();
         }
         s = ss.str();
         DrawText(s.c_str(), win.x, win.y, 12.f, BLACK);
         DrawRectangleLinesEx(win, 1.f, BLACK);
         next_button.handle();
         jump_button.handle();
+        run_button.handle();
         input.handle();
         ss.str("");
     }

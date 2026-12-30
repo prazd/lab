@@ -381,7 +381,7 @@ struct VDP{
             case MA_Refresh: break;
         }
         // TODO: check
-        mem_access_i = (mem_access_i + 1) % (mem_mode == H40 ? (std::size(H40_cmd_list)) : std::size(H32_cmd_list));
+//        mem_access_i = (mem_access_i + 1) % (mem_mode == H40 ? (std::size(H40_cmd_list)) : std::size(H32_cmd_list));
     }
 
     Color* screen{};
@@ -414,16 +414,17 @@ struct VDP{
         auto v = bus.vram_regs[R_Mode4];
         auto h = v & 0x80;
         auto l = v & 0x1;
-        if ((h && l) && !last_val){
-            screen = screen_h40;
-            screen_w = constants::H40_PIXEL_WIDTH;
-            screen_h = constants::H40_PIXEL_HEIGHT;
-            last_val = true;
-        } else if ((!h && !l) && last_val){
+        // TODO: check
+        if ((!h && !l) && last_val){
             screen = screen_h32;
             screen_w = constants::H32_PIXEL_WIDTH;
             screen_h = constants::H32_PIXEL_HEIGHT;
             last_val = false;
+        } else {
+            screen = screen_h40;
+            screen_w = constants::H40_PIXEL_WIDTH;
+            screen_h = constants::H40_PIXEL_HEIGHT;
+            last_val = true;
         }
     }
 
@@ -462,38 +463,43 @@ struct VDP{
     unsigned short px = 0;
     unsigned short py = 0;
     unsigned short scanline_tick{};
+    size_t ticks_count{};
+
     // TODO: finish
-    inline void tick(BUS& bus, VBUS& vbus){ // Pixel clock
+    inline void tick(BUS& bus, VBUS& vbus){
         update_status_register(bus);
         update_screen(bus);
-        if (scanline_tick & 1){
+        if (!(ticks_count & 0x3)){
             mem_access_step(bus, vbus);
             ++mem_access_i;
         }
-        if (scanline_tick < screen_w) {pixel_draw(); ++px;}
-        else if (scanline_tick >= 321 && scanline_tick < 334){
-            // Right border
-        } else if (scanline_tick >= 334 && scanline_tick < 407){
-            // TODO: HBlank
-        } else if (scanline_tick >= 407 && scanline_tick < 420){
-            // Left border
-        } else {
-            // Next line
-            ++py;
-            if (py == screen_h){
-                mem_access_i = 0;
+        if (!(ticks_count & 0x1)){
+            if (scanline_tick < screen_w) {pixel_draw(); ++px;}
+            else if (scanline_tick >= 321 && scanline_tick < 334){
+                // Right border
+            } else if (scanline_tick >= 334 && scanline_tick < 407){
+                // TODO: HBlank
+            } else if (scanline_tick >= 407 && scanline_tick < 420){
+                // Left border
+            } else {
+                // Next line
+                ++py;
+                if (py == screen_h){
+                    mem_access_i = 0;
+                    scanline_tick = 0;
+                    py = 0;
+                    px = 0;
+                    pixel_i = 0;
+                    // ...
+                }
                 scanline_tick = 0;
-                py = 0;
+                mem_access_i = 0;
                 px = 0;
-                pixel_i = 0;
-                // ...
             }
-            scanline_tick = 0;
-            mem_access_i = 0;
-            px = 0;
+            vbus.tick();
+            ++scanline_tick;
         }
-        vbus.tick();
-        ++scanline_tick;
+        ++ticks_count;
     }
 
     unsigned short cram[1 << 6]{}; // 9bit

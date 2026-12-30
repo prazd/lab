@@ -511,8 +511,8 @@ struct M68K {
                 FILL_PREFETCH(is_back)
                 if (!is_cond((ConditionCode) di.d1_b) && sign_extend_to_l((unsigned short) di.d_l) == -1)
                     iop_push_nops(3); // 4 this tick - false prefetch
-                else if (!is_cond((ConditionCode) di.d1_b)){
-                    FILL_PREFETCH(is_back) // TODO: update prefetch q (reset)
+                else if (sign_extend_to_l((unsigned short)(dregs[di.r_src] & 0xffff)) != -1){
+                    FILL_PREFETCH(is_back)
                 }
                 break;
             }

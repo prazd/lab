@@ -144,8 +144,13 @@ struct BUS {
         assert(!(address & 1));
 #endif
         if (addr == constants::VDP_CONTROL_PORT) {
-            if ((data >> 13) == 0x2) {update_vdp_registers(data);return;}
+            if ((data >> 14) == 0x2) {
+                update_vdp_registers(data);
+                return;
+            }
             if (!read_vdp_addr){
+                if (data)
+                    data += 0;
                 vdp_address = data & 0x3fff;
                 vdp_code = (data >> 14) & 0x3;
                 read_vdp_addr = true;
@@ -156,6 +161,12 @@ struct BUS {
                 read_vdp_addr = false;
                 return;
             }
+            // TODO: 0x344/0x352 debug
+        } else if (addr == constants::VDP_CONTROL_PORT + 2){
+            // TODO: check
+            vdp_address |= ((data & 0x3) << 14);
+            vdp_code |= (((data >> 4) & 0xf) << 2);
+            read_vdp_addr = false;
         } else if (addr == constants::VDP_DATA_PORT){
             vdp_write({data, vdp_address, vdp_code});
             return;
