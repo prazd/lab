@@ -294,6 +294,8 @@ struct VDP{
     inline void mem_access_step(BUS& bus, VBUS& vbus){
         switch (mem_mode == H40 ? (H40_cmd_list[mem_access_i]) : H32_cmd_list[mem_access_i]) {
             case MA_HScroll: {
+                break;
+                // TODO: debug
                 auto addr = ((bus.vram_regs[R_HScrollDataTable] & 0x3f) << 10);
                 unsigned short offset = 0;
                 switch (bus.vram_regs[R_Mode3] & 0x3) {
@@ -309,6 +311,8 @@ struct VDP{
                 break;
             }
             case MA_A_NT: {
+                break;
+                // TODO: debug
                 auto addr = ((((unsigned short)(bus.vram_regs[R_PlaneANameTable])) & 0x38)) << 10;
                 unsigned short vscroll = 0;
                 if (!(bus.vram_regs[R_Mode3] & 0x4)){
@@ -344,6 +348,8 @@ struct VDP{
                 break;
             }
             case MA_B_NT: {
+                break;
+                // TODO: debug
                 auto addr = ((((unsigned short)(bus.vram_regs[R_PlaneBNameTable])) & 0x38)) << 10;
                 unsigned short vscroll = 0;
                 if (!(bus.vram_regs[R_Mode3] & 0x4)){
@@ -716,6 +722,31 @@ struct VDP{
                 break;
             }
         }
+    }
+
+    inline void reset(){
+        vram_write_in_progress = false;
+        dma_in_progress = false;
+        vram_copy_read = false;
+        dma_index = 0;
+        m68k_to_fetch = false;
+        fill_first_written_h = false;
+        fill_first_written_l = false;
+        vdp_data_fetched = false;
+        vram_copy_read = false;
+        mem_access_i = 0;
+        px = 0;
+        py = 0;
+        scanline_tick = 0;
+        ticks_count = 0;
+        pixel_i = 0;
+        is_hblank = false;
+        is_vblank = false;
+        is_sprite_collision = false;
+        is_sprite_overflow = false;
+        is_vint_pending = false;
+        x_pos = 0;
+        vcounter = 0;
     }
 
     // TODO:  Programming VDP registers, Accessing VDP RAM

@@ -7,13 +7,24 @@ struct SMD {
     BUS bus{};
     VBUS vbus{};
     VDP vdp{};
-    inline SMD(std::string_view sv): cartridge(sv){
+    inline void reset(){
         auto data = cartridge.buffer.data();
-        std::copy(cartridge.buffer.begin(), cartridge.buffer.end(), std::begin(bus.m68kmem));
+        m68k.prefetch_q.clear();
+        m68k.iops_q.clear();
         m68k.ssp = M68K::read_mem(M68K::LONG, data);
         m68k.pc = M68K::read_mem(M68K::LONG, data + 4);
         m68k.pc_read_to_prefetch_q(data);
         m68k.pc_read_to_prefetch_q(data);
+        std::fill(std::begin(m68k.dregs), std::end(m68k.dregs), 0);
+        std::fill(std::begin(m68k.aregs.regs), std::end(m68k.aregs.regs), 0);
+        bus.reset();
+        vbus.reset();
+        vdp.reset();
+    }
+    inline SMD(std::string_view sv): cartridge(sv){
+        auto data = cartridge.buffer.data();
+        std::copy(cartridge.buffer.begin(), cartridge.buffer.end(), std::begin(bus.m68kmem));
+        reset();
     }
 
     unsigned pc{};

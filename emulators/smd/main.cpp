@@ -17,6 +17,7 @@ int main(){
     SMD smd("/Users/prazd/Desktop/dev/megadrive_samples/1_hello_world/hello.bin");
     M68kDebbuger m68k_db({0,30,200,410}, smd);
     HexViewer vram_hv({300,30,300,200}, smd.vbus.vram, sizeof(smd.vbus.vram));
+    RegistersViewer rv({300,300,300,200}, smd);
     std::fill(std::begin(smd.vbus.vram), std::end(smd.vbus.vram), 0xff); // for test
     SetTargetFPS(60);
     while(!WindowShouldClose()){
@@ -24,6 +25,7 @@ int main(){
         ClearBackground(WHITE);
         m68k_db.handle();
         vram_hv.handle();
+        rv.handle();
         EndDrawing();
     }
     CloseWindow();

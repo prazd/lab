@@ -456,6 +456,7 @@ struct M68K {
     template <bool is_back>
     void fill_prefetch_after_exec(const DecodedInfo& di){
         #define FILL_PREFETCH(c) if constexpr (c) fill_prefetch_req_back(); else fill_prefetch_req_front();
+        #define FILL_PREFETCH_INST(c) if constexpr (c) iops_q.push_back({.iop = InstNextPrefetch}); else iops_q.push_front({.iop = InstNextPrefetch});
         // todo: finish (TRAP, ILLEGAL)
         switch (di.i) {
             case MOVEtoCCR:
@@ -496,8 +497,8 @@ struct M68K {
             case ILLEGAL:
             case JMP:
             case JSR:{
-                FILL_PREFETCH(is_back)
-                FILL_PREFETCH(is_back)
+                FILL_PREFETCH_INST(is_back)
+                FILL_PREFETCH_INST(is_back)
                 break;
             }
             case Bcc: {
@@ -508,11 +509,11 @@ struct M68K {
                 break;
             }
             case DBcc: { // TODO: check <label>
-                FILL_PREFETCH(is_back)
+                FILL_PREFETCH_INST(is_back);
                 if (!is_cond((ConditionCode) di.d1_b) && sign_extend_to_l((unsigned short) di.d_l) == -1)
                     iop_push_nops(3); // 4 this tick - false prefetch
                 else if (sign_extend_to_l((unsigned short)(dregs[di.r_src] & 0xffff)) != -1){
-                    FILL_PREFETCH(is_back)
+                    FILL_PREFETCH_INST(is_back);
                 }
                 break;
             }

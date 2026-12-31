@@ -86,6 +86,26 @@ struct HexViewer{
     }
 };
 
+struct RegistersViewer {
+    Rectangle rec;
+    SMD& smd;
+    std::stringstream ss;
+    std::string s;
+    inline RegistersViewer(Rectangle rec, SMD& smd): rec(rec), smd(smd){}
+    void handle(){
+        for (size_t i = 0; i != 8; ++i)
+            ss << "D" << i << ':' <<  PRINT_HEX_(smd.m68k.dregs[i], 8) << '\n';
+
+        for (size_t i = 0; i != 8; ++i)
+            ss << "A" << i << ':' << PRINT_HEX_(smd.m68k.aregs[i], 8) << '\n';
+
+        s = ss.str();
+        DrawText(s.c_str(), rec.x, rec.y, 12.f, BLACK);
+        DrawRectangleLinesEx(rec, 1.f, BLACK);
+        ss.str("");
+    }
+};
+
 struct M68kDebbuger{
     Rectangle select_rec{};
     Rectangle win{};
@@ -95,12 +115,14 @@ struct M68kDebbuger{
     Button next_button{{},"next", WHITE, GREEN};
     Button jump_button{{},"jmp", WHITE, GREEN};
     Button run_button{{},"run", WHITE, GREEN};
+    Button reset_button{{},"reset", WHITE, GREEN};
     std::stringstream ss;
     std::stringstream ss_num;
     inline M68kDebbuger(Rectangle win, SMD& smd): win(win), input({win.x, win.y-30, win.width, 30}),smd(smd){
         next_button.rec = {win.x, win.y + win.height, 40, 40};
         jump_button.rec = {next_button.rec.x + 40, win.y + win.height, 40, 40};
         run_button.rec = {jump_button.rec.x + 40, win.y + win.height, 40, 40};
+        reset_button.rec = {run_button.rec.x + 40, win.y + win.height, 40, 40};
         select_rec = {win.x, win.y, win.width, 30};
     }
     void step(){
@@ -125,6 +147,7 @@ struct M68kDebbuger{
             pc += di.i_sz;
             rec.y += 42;
         }
+        if (reset_button.is_down()){smd.reset();}
         if (run_button.is_down()) step();
         if (next_button.is_pressed()) step();
         if (jump_button.is_pressed()){
@@ -138,6 +161,7 @@ struct M68kDebbuger{
         next_button.handle();
         jump_button.handle();
         run_button.handle();
+        reset_button.handle();
         input.handle();
         ss.str("");
     }
