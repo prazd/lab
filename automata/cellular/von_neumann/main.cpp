@@ -1,6 +1,8 @@
 #include <iostream>
 #include <array>
 #include <algorithm>
+#include <vector>
+#include <utility>
 #include <sstream>
 #include <fstream>
 #include "raylib.h"
@@ -437,6 +439,28 @@ struct StateMenu {
     }
 };
 
+  void move_selected_area(auto& a){
+        auto mouse_pos = find_pos(a);
+        bool found_diff = 0;
+        ssize_t diff = 0;
+        std::vector<std::pair<size_t, State>> res;
+        for (size_t i = 0; i < WIN_HEIGHT; ++i){
+            for (size_t j = 0; j < WIN_WIDTH; ++j){
+                auto pos = ((a.win_i + i) * CELL_FIELD_WIDTH) + (a.win_j + j);
+                if (a.field[pos].selected){
+                    if (!found_diff){
+                        diff = ((ssize_t)mouse_pos-(ssize_t)pos);
+                        found_diff = true;
+                    }
+                    res.push_back({pos+diff, a.field[pos].state});
+                    a.field[pos].state = U;
+                    a.field[pos].selected = false;
+                }
+            }
+        }
+        for (auto [pos, state]: res) {a.field[pos].state = state; a.field[pos].selected = true;}
+    }
+
 int main(){
     InitWindow(WIDTH, HEIGHT, "VNA");
     SelectMenu sm;
@@ -523,6 +547,8 @@ int main(){
         return (sm.active || im.active || im_state_dump.active || im_state_import.active);
     };
 
+    bool move_selected = false;
+
     bool pressed = false;
     SetTargetFPS(60);
     while(!WindowShouldClose()){
@@ -546,6 +572,8 @@ int main(){
             if (!(sm.active || im_state_dump.active || im_state_import.active)) im.handle(KEY_F);
             if (!(sm.active || im.active || im_state_import.active)) im_state_dump.handle(KEY_D);
             if (!(sm.active || im.active || im_state_dump.active)) im_state_import.handle(KEY_I);
+            if (IsKeyPressed(KEY_Z)) move_selected = !move_selected;
+            if (move_selected) move_selected_area(a);
             state_menu.handle();
             a.update_win_pos();
             DrawFPS(0,0);
