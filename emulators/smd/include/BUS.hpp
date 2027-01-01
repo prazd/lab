@@ -13,6 +13,12 @@ struct VBUS{
     unsigned short address = 0;
     unsigned char value = 0;
 
+    inline void reset(){
+        w_running = false;
+        r_running = false;
+        w_cycle = 0;
+    }
+
     inline void w_req(unsigned short a, unsigned char v){
         address = a;
         value = v;
@@ -73,6 +79,18 @@ struct BUS {
     unsigned char vram_regs[24]{};
     unsigned short vram_status_reg{};
 
+    inline void reset(){
+        vdp_r_buffer_ready = false;
+        dma_bus_request = false;
+        vdp_w_in_progress = false;
+        vdp_w_buffer.clear();
+        dtack = true;
+        dtack = false;
+        dma_req = false;
+        r_in_progress = false;
+        w_in_progress = false;
+    }
+
     inline void update_vdp_registers(unsigned short val){
         auto index = (val >> 8) & 0x1f;
         vram_regs[index] = (val & 0xff);
@@ -80,7 +98,7 @@ struct BUS {
 
     inline void vdp_write(VDPData vwd){
         if (vdp_w_buffer.size() != 4)
-            vdp_w_buffer.push_front(vwd);
+            vdp_w_buffer.push_back(vwd);
         else {
             next_to_w_buffer = vwd;
             vdp_w_in_progress = true;
@@ -169,6 +187,7 @@ struct BUS {
             read_vdp_addr = false;
         } else if (addr == constants::VDP_DATA_PORT){
             vdp_write({data, vdp_address, vdp_code});
+            vdp_address += vram_regs[0xf]; // auto inc
             return;
         }
         address = addr & 0x00ffffff;
