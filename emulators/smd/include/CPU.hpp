@@ -149,6 +149,24 @@ struct M68K {
         iops_q.push_back({.iop = InstNextPrefetch});
     }
 
+    inline bool is_interrupt_req(BUS& bus){
+        return (bus.ipl > ((sreg >> 8) & 0x7));
+    }
+    inline void interrupt_handle(BUS& bus){
+        auto prev_sreg = sreg;
+        auto ssw = gen_ssw();
+        set_sreg(SupervisorMode, true);
+        set_sreg(TraceMode1, false);
+        fill_bus_write_req(SP-2, pc & 0xffff, WORD);
+        // TODO: IACK
+        fill_bus_write_req(SP-6, prev_sreg, WORD);
+        fill_bus_write_req(SP-4, (pc >> 16), WORD);
+        SP-=6;
+        fill_bus_read_req(0x60 + (bus.ipl * 4), BRD_PC_H, LONG);
+        iops_q.push_back({.iop = InstNextPrefetch});
+        iops_q.push_back({.iop = InstNextPrefetch});
+    }
+
     inline void fill_trap(ExceptionVector ev, unsigned saved_pc){
         iops_q.clear();
         auto prev_sreg = sreg;

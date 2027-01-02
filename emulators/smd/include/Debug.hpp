@@ -2,6 +2,7 @@
 #define SEGAMEGADRIVE_DEBUG_H
 #include <string>
 #include <sstream>
+#include "SMD.hpp"
 #include <iomanip>
 #include <charconv>
 #include "VDP.hpp"
@@ -91,14 +92,30 @@ struct RegistersViewer {
     SMD& smd;
     std::stringstream ss;
     std::string s;
+    enum Mode {M68k, VDP, ModesCount} mode = M68k;
     inline RegistersViewer(Rectangle rec, SMD& smd): rec(rec), smd(smd){}
     void handle(){
-        for (size_t i = 0; i != 8; ++i)
-            ss << "D" << i << ':' <<  PRINT_HEX_(smd.m68k.dregs[i], 8) << '\n';
+        if (CheckCollisionPointRec(GetMousePosition(), rec)){
+            if (IsKeyPressed(KEY_LEFT))  mode = (Mode)((mode - 1 + ModesCount) % ModesCount);
+            if (IsKeyPressed(KEY_RIGHT)) mode = (Mode)((mode + 1) % ModesCount);
+        }
+        switch (mode) {
+            case M68k: {
+                for (size_t i = 0; i != 8; ++i)
+                    ss << "D" << i << ':' <<  PRINT_HEX_(smd.m68k.dregs[i], 8) << '\n';
 
-        for (size_t i = 0; i != 8; ++i)
-            ss << "A" << i << ':' << PRINT_HEX_(smd.m68k.aregs[i], 8) << '\n';
-
+                for (size_t i = 0; i != 8; ++i)
+                    ss << "A" << i << ':' << PRINT_HEX_(smd.m68k.aregs[i], 8) << '\n';
+                break;
+            }
+            case VDP: {
+                for (size_t i = 0, e = std::size(smd.bus.vram_regs); i != e; ++i) {
+                    ss << ((i != 0 && !(i & 0x3)) ? '\n' : ' ') << "r[" << i << "]:"
+                       << PRINT_HEX_(smd.bus.vram_regs[i], 2);
+                }
+                break;
+            }
+        }
         s = ss.str();
         DrawText(s.c_str(), rec.x, rec.y, 12.f, BLACK);
         DrawRectangleLinesEx(rec, 1.f, BLACK);
@@ -113,17 +130,32 @@ struct M68kDebbuger{
     SMD& smd;
     std::string s;
     Button next_button{{},"next", WHITE, GREEN};
+    Button step_button{{},"step", WHITE, GREEN};
     Button jump_button{{},"jmp", WHITE, GREEN};
-    Button run_button{{},"run", WHITE, GREEN};
+    Button frame_step_button{{},"frame", WHITE, GREEN};
     Button reset_button{{},"reset", WHITE, GREEN};
     std::stringstream ss;
     std::stringstream ss_num;
+
+//    bool is_running = false;
+
     inline M68kDebbuger(Rectangle win, SMD& smd): win(win), input({win.x, win.y-30, win.width, 30}),smd(smd){
         next_button.rec = {win.x, win.y + win.height, 40, 40};
-        jump_button.rec = {next_button.rec.x + 40, win.y + win.height, 40, 40};
-        run_button.rec = {jump_button.rec.x + 40, win.y + win.height, 40, 40};
-        reset_button.rec = {run_button.rec.x + 40, win.y + win.height, 40, 40};
+        step_button.rec = {next_button.rec.x + 40, win.y + win.height, 40, 40};
+        jump_button.rec = {step_button.rec.x + 40, win.y + win.height, 40, 40};
+        frame_step_button.rec = {jump_button.rec.x + 40, win.y + win.height, 40, 40};
+        reset_button.rec = {frame_step_button.rec.x + 40, win.y + win.height, 40, 40};
         select_rec = {win.x, win.y, win.width, 30};
+    }
+    void frame_step(){
+        size_t tick_count = 0;
+        do {
+            smd.m68k.tick(smd.bus);
+            ++tick_count;
+            smd.bus.tick();
+            smd.vdp.tick(smd.bus, smd.vbus);
+            smd.vdp.tick(smd.bus, smd.vbus);
+        } while(tick_count != 127840); // Master clock - 53MHz, M68k - 7.670454MHz
     }
     void step(){
         do {
@@ -147,9 +179,11 @@ struct M68kDebbuger{
             pc += di.i_sz;
             rec.y += 42;
         }
+
+        if (frame_step_button.is_pressed()) frame_step();
         if (reset_button.is_down()){smd.reset();}
-        if (run_button.is_down()) step();
-        if (next_button.is_pressed()) step();
+        if (step_button.is_pressed()) step();
+        if (next_button.is_down()) step();
         if (jump_button.is_pressed()){
             unsigned addr{};
             std::from_chars(input.s.c_str(), input.s.c_str() + input.s.size(), addr, 16);
@@ -159,8 +193,9 @@ struct M68kDebbuger{
         DrawText(s.c_str(), win.x, win.y, 12.f, BLACK);
         DrawRectangleLinesEx(win, 1.f, BLACK);
         next_button.handle();
+        step_button.handle();
         jump_button.handle();
-        run_button.handle();
+        frame_step_button.handle();
         reset_button.handle();
         input.handle();
         ss.str("");

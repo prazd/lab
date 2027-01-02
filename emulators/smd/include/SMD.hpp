@@ -1,6 +1,8 @@
 #ifndef SEGAMEGADRIVE_SMD_H
 #define SEGAMEGADRIVE_SMD_H
 #include "VDP.hpp"
+#include "Cartridge.hpp"
+#include "CPU.hpp"
 struct SMD {
     Cartridge cartridge;
     M68K m68k{};
@@ -15,6 +17,7 @@ struct SMD {
         m68k.pc = M68K::read_mem(M68K::LONG, data + 4);
         m68k.pc_read_to_prefetch_q(data);
         m68k.pc_read_to_prefetch_q(data);
+        m68k.sreg = 0x2700;
         std::fill(std::begin(m68k.dregs), std::end(m68k.dregs), 0);
         std::fill(std::begin(m68k.aregs.regs), std::end(m68k.aregs.regs), 0);
         bus.reset();

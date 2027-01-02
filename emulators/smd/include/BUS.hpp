@@ -54,6 +54,8 @@ struct BUS {
     unsigned short vdp_h_counter{};
     unsigned short vdp_v_counter{};
 
+    unsigned char ipl{};
+
     struct VDPData{
         unsigned short data{};
         unsigned short address{};
@@ -102,6 +104,7 @@ struct BUS {
         else {
             next_to_w_buffer = vwd;
             vdp_w_in_progress = true;
+            w_in_progress = true;
             dtack = true;
         }
     }
@@ -198,12 +201,23 @@ struct BUS {
         mode = m;
     }
 
+    inline void try_to_push_w_buffer(){
+        if (vdp_w_in_progress && vdp_w_buffer.size() < 4){
+            vdp_w_buffer.push_back(next_to_w_buffer);
+            dtack = false;
+            w_in_progress = false;
+            vdp_w_in_progress = false;
+        }
+    }
+
     inline void tick(){
 // TODO: dtack
         if (tick_count){
             --tick_count;
             // TODO: DTACK logic
+            if (dtack) {try_to_push_w_buffer(); if (dtack) return;}
             if (!tick_count) {
+                if (dtack) try_to_push_w_buffer();
                 if (read_vdp_status_reg){
                     read_vdp_status_reg = false;
                     m68k_data = vram_status_reg;
@@ -246,6 +260,7 @@ struct BUS {
                 }
             }
         }
+        if (dtack) try_to_push_w_buffer();
     }
     inline unsigned short m68k_get() const {
         switch (mode) {

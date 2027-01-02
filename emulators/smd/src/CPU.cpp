@@ -807,7 +807,16 @@ void M68K::tick(BUS& bus){
         fill_exception(exception_vector, opcode_pc);
     }
     if (iops_q.empty()){
+        if (is_interrupt_req(bus)){
+            interrupt_handle(bus);
+            return;
+        }
 #if DEBUG_MODE
+
+#if 1
+        if (prefetch_q.size() != 2)
+            was_exception += 0;
+#endif
         if (!was_exception){
             assert(prefetch_q.size() == 2); // TODO: debug
         }
